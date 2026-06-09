@@ -1,0 +1,30 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/katana-studio/go-commons-libs/observability"
+	"github.com/katana-studio/go-commons-libs/redis"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := redis.New(ctx, redis.Config{
+		Addr: "localhost:6379",
+	}, observability.NoOp())
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer client.Close()
+
+	val, err := client.GetOrSet(ctx, "key", time.Minute, func() (string, error) {
+		return "computed", nil
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("value:", val)
+}

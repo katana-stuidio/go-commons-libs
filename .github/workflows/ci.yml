@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.3'
+      - name: gofmt
+        run: test -z $(gofmt -l .)
+      - name: go vet
+        run: go vet ./...
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.3'
+      - name: Download dependencies
+        run: go mod download
+      - name: Build all packages
+        run: go build ./...
+      - name: Unit tests with race detector
+        run: go test -race ./observability/... ./sqlite/...
+      - name: Check goroutine leaks
+        run: go test -race -count=1 ./observability/... ./sqlite/... ./clickhouse/...
+
+  integration:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+      redis:
+        image: redis:7
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 6379:6379
+      nats:
+        image: nats:2
+        ports:
+          - 4222:4222
+      clickhouse:
+        image: clickhouse/clickhouse-server:24
+        options: >-
+          --health-cmd "wget --spider -q http://localhost:8123/ping || exit 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 9000:9000
+          - 8123:8123
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.3'
+      - name: Download dependencies
+        run: go mod download
+      - name: Integration tests
+        run: go test -race -v ./postgres/... ./redis/... ./nats/... ./clickhouse/...
+        env:
+          POSTGRES_DSN: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+          REDIS_ADDR: localhost:6379
+          NATS_URL: nats://localhost:4222
+          CLICKHOUSE_ADDR: localhost:9000
