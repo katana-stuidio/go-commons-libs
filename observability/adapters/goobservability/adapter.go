@@ -6,19 +6,19 @@
 //
 // Breaking Changes (v0.1.0)
 //
-//   New(cfg Config) now returns (observability.Observability, error) because the
-//   underlying go-observability library may fail during initialization (e.g. invalid
-//   log level). Swallowing this error would cause silent initialization failures.
+//	New(cfg Config) now returns (observability.Observability, error) because the
+//	underlying go-observability library may fail during initialization (e.g. invalid
+//	log level). Swallowing this error would cause silent initialization failures.
 //
 // Known Limitations
 //
-//   • Metric instrument creation failures are silently dropped. The current
+//   - Metric instrument creation failures are silently dropped. The current
 //     observability.Meter interface does not expose errors, so if
 //     meter.Int64Counter(...) or meter.Float64Histogram(...) fails, the metric
 //     is lost without notification.
-//   • The instrument cache (sync.Map) grows without bound. Use bounded metric
+//   - The instrument cache (sync.Map) grows without bound. Use bounded metric
 //     names to avoid unbounded memory growth.
-//   • Shutdown lifecycle is not exposed. Callers who need graceful flush of
+//   - Shutdown lifecycle is not exposed. Callers who need graceful flush of
 //     logs, traces or metrics should retain the go-observability instance
 //     separately.
 package goobservability

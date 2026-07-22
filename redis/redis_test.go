@@ -2,7 +2,7 @@ package redis
 
 import (
 	"context"
-	"errors"
+	"crypto/tls"
 	"testing"
 
 	"github.com/katana-studio/go-commons-libs/observability"
@@ -24,49 +24,33 @@ func TestConfigDefaults(t *testing.T) {
 	}
 }
 
-func TestHealthCheck_NoServer(t *testing.T) {
+func TestNew_FailFast_OnUnreachableServer(t *testing.T) {
 	ctx := context.Background()
 	cfg := Config{Addr: "localhost:1"}
 	client, err := New(ctx, cfg, observability.NoOp())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	defer client.Close()
-
-	if err := client.HealthCheck(ctx); err == nil {
-		t.Log("healthcheck succeeded unexpectedly (server may be running)")
+	if err == nil {
+		_ = client.Close()
+		t.Fatal("expected error for unreachable server")
 	}
 }
 
-func TestClose(t *testing.T) {
-	ctx := context.Background()
-	cfg := Config{Addr: "localhost:1"}
+func TestNew_CancelledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cfg := Config{Addr: "localhost:6379"}
 	client, err := New(ctx, cfg, observability.NoOp())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if err := client.Close(); err != nil {
-		t.Errorf("Close error: %v", err)
+	if err == nil {
+		_ = client.Close()
+		t.Fatal("expected error for cancelled context")
 	}
 }
 
-func TestGetOrSet_FactoryError(t *testing.T) {
-	ctx := context.Background()
-	cfg := Config{Addr: "localhost:1"}
-	client, err := New(ctx, cfg, observability.NoOp())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	defer client.Close()
-
-	// If Redis is not available, Get returns connection error instead of Nil.
-	// Verify factory error only when we reach the factory.
-	factoryErr := errors.New("factory failed")
-	_, err = client.GetOrSet(ctx, "key", 0, func() (string, error) {
-		return "", factoryErr
-	})
-	if err != nil && !errors.Is(err, factoryErr) {
-		// Connection error is acceptable when no server is running
-		t.Logf("got non-factory error (no redis server?): %v", err)
+func TestConfig_TLSConfigAccepted(t *testing.T) {
+	// TLSConfig must be accepted by Config; actual TLS handshakes are covered
+	// by integration tests with a TLS-enabled server.
+	cfg := Config{TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
+	cfg.setDefaults()
+	if cfg.TLSConfig == nil {
+		t.Fatal("TLSConfig was lost")
 	}
 }

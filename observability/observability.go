@@ -101,14 +101,20 @@ func (n *noopLogger) Error(_ context.Context, _ string, _ error, _ ...Attribute)
 type noopTracer struct{}
 
 func (n *noopTracer) Start(ctx context.Context, _ string) (context.Context, Span) {
-	return ctx, &noopSpan{}
+	return ctx, NoopSpan{}
 }
 
-type noopSpan struct{}
+// NoopSpan is a Span that does nothing. Use it when no Tracer is configured.
+type NoopSpan struct{}
 
-func (n *noopSpan) End()                         {}
-func (n *noopSpan) SetAttributes(_ ...Attribute) {}
-func (n *noopSpan) RecordError(_ error)          {}
+// End implements Span.
+func (NoopSpan) End() {}
+
+// SetAttributes implements Span.
+func (NoopSpan) SetAttributes(_ ...Attribute) {}
+
+// RecordError implements Span.
+func (NoopSpan) RecordError(_ error) {}
 
 type noopMeter struct{}
 

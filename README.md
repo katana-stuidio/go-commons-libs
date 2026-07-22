@@ -31,18 +31,106 @@ if err != nil {
     log.Fatal(err)
 }
 defer db.Close()
+
+// Instrumented methods return the real database/sql types:
+res, err := db.ExecContext(ctx, "UPDATE users SET active = $1", true) // sql.Result
+rows, err := db.QueryContext(ctx, "SELECT id FROM users")             // *sql.Rows
 ```
+
+#### Transaction-scoped session variables: `WithSessionVars`
+
+`WithSessionVars` runs a function inside a transaction with arbitrary
+PostgreSQL session variables applied **transaction-locally** via the
+parameterized `set_config($1, $2, true)` form. Values are visible only inside
+the callback and never leak to other pooled connections. Keys are validated
+against GUC identifier rules; the transaction rolls back on error or panic.
+
+```go
+err := db.WithSessionVars(ctx, map[string]string{
+    "app.current_tenant": "acme", // any qualified GUC name; library is agnostic
+}, func(tx *sqlx.Tx) error {
+    // current_setting('app.current_tenant', true) == 'acme' only here
+    _, err := tx.ExecContext(ctx, "INSERT INTO documents (tenant, title) VALUES ($1, $2)", "acme", "report")
+    return err
+})
+```
+
+> **Usage example (not part of the library): Row-Level Security.** A common
+> pattern built on this primitive is multi-tenant isolation with RLS. The SQL
+> below is an *example for your application*, not something the library
+> creates:
+>
+> ```sql
+> CREATE TABLE documents (
+>     id     serial PRIMARY KEY,
+>     tenant text NOT NULL,
+>     title  text NOT NULL
+> );
+> ALTER TABLE documents ENABLE ROW LEVEL SECURITY;
+> ALTER TABLE documents FORCE ROW LEVEL SECURITY; -- applies to the owner too
+> CREATE POLICY tenant_isolation ON documents
+>     USING (tenant = current_setting('app.current_tenant', true))
+>     WITH CHECK (tenant = current_setting('app.current_tenant', true));
+> -- use a NOSUPERUSER role: superusers bypass RLS even with FORCE
+> ```
+>
+> Then every request wraps its queries with `WithSessionVars` setting the
+> tenant key, and PostgreSQL itself enforces isolation.
 
 ### Redis
 ```go
 client, err := redis.New(ctx, redis.Config{
-    Addr: "localhost:6379",
+    Addr:      "localhost:6379",
+    Password:  "secret",          // optional
+    TLSConfig: &tls.Config{},     // optional; enables TLS
 }, observability.NoOp())
+// New pings the server honoring ctx and fails fast if unreachable.
 if err != nil {
     log.Fatal(err)
 }
 defer client.Close()
+
+val, err := client.GetOrSet(ctx, "key", time.Minute, func() (string, error) {
+    return "computed", nil
+})
 ```
+
+### NATS (JetStream)
+```go
+client, err := nats.New(ctx, nats.Config{
+    URL:        "nats://localhost:4222",
+    Name:       "my-service",      // optional connection name
+    User:       "u", Password: "p", // or Token / NKeyFile / CredsFile
+    TLSConfig:  &tls.Config{},      // optional
+    MaxRetries: 3,                  // publish retries for transient errors
+    RetryWait:  time.Second,        // base backoff (exponential + jitter)
+    Streams: []nats.StreamConfig{
+        {Name: "EVENTS", Subjects: []string{"events.>"}},
+    },
+}, observability.NoOp())
+if err != nil {
+    log.Fatal(err)
+}
+
+// Graceful lifecycle: Drain then Shutdown (independent, both idempotent).
+defer client.Shutdown(ctx)
+
+err = client.Publish(ctx, "events.created", []byte("hello"))
+
+sub, err := client.SubscribeWithOptions("events.created", func(msg *nats.Msg) {
+    // handle; you are responsible for msg.Ack()
+    _ = msg.Ack()
+}, nats.SubscribeOptions{
+    Durable:    "worker-1",
+    QueueGroup: "workers",
+    AckWait:    30 * time.Second,
+    MaxDeliver: 5,
+})
+```
+
+Errors after close are sentinel-based: `errors.Is(err, nats.ErrClosed)` /
+`nats.ErrNotConnected`. Note: `nats.New` honors `ctx` during dialing on a
+best-effort basis (the underlying `nats.Connect` is not context-aware).
 
 ### Observability
 

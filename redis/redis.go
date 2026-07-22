@@ -3,6 +3,7 @@ package redis
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"time"
 
@@ -20,6 +21,8 @@ type Config struct {
 	DB int
 	// MaxRetries is the number of retries for failed commands (default: 3).
 	MaxRetries int
+	// TLSConfig enables TLS when non-nil (optional).
+	TLSConfig *tls.Config
 }
 
 func (c *Config) setDefaults() {
@@ -37,8 +40,9 @@ type Client struct {
 	obs observability.Observability
 }
 
-// New creates a new Redis client.
-func New(_ context.Context, cfg Config, obs observability.Observability) (*Client, error) {
+// New creates a new Redis client. It verifies connectivity with a ping that
+// honors ctx, returning an error when the server is unreachable.
+func New(ctx context.Context, cfg Config, obs observability.Observability) (*Client, error) {
 	cfg.setDefaults()
 
 	client := gr.NewClient(&gr.Options{
@@ -46,7 +50,13 @@ func New(_ context.Context, cfg Config, obs observability.Observability) (*Clien
 		Password:   cfg.Password,
 		DB:         cfg.DB,
 		MaxRetries: cfg.MaxRetries,
+		TLSConfig:  cfg.TLSConfig,
 	})
+
+	if err := client.Ping(ctx).Err(); err != nil {
+		_ = client.Close()
+		return nil, fmt.Errorf("ping redis: %w", err)
+	}
 
 	return &Client{Client: client, obs: obs}, nil
 }
@@ -127,7 +137,7 @@ func (c *Client) Publish(ctx context.Context, channel string, payload string) er
 
 func (c *Client) startSpan(ctx context.Context, name string) (context.Context, observability.Span) {
 	if c.obs.Tracer == nil {
-		return ctx, &noopSpan{}
+		return ctx, observability.NoopSpan{}
 	}
 	return c.obs.Tracer.Start(ctx, name)
 }
@@ -151,9 +161,3 @@ func (c *Client) recordError(ctx context.Context, op string, err error) {
 		observability.String("error.type", fmt.Sprintf("%T", err)),
 	)
 }
-
-type noopSpan struct{}
-
-func (n *noopSpan) End()                                     {}
-func (n *noopSpan) SetAttributes(...observability.Attribute) {}
-func (n *noopSpan) RecordError(error)                        {}

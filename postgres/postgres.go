@@ -3,6 +3,7 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
@@ -54,11 +55,6 @@ func New(ctx context.Context, cfg Config, obs observability.Observability) (*DB,
 	sqlDB.SetMaxIdleConns(cfg.MaxIdleConns)
 	sqlDB.SetConnMaxLifetime(cfg.ConnMaxLifetime)
 
-	if err := sqlDB.PingContext(ctx); err != nil {
-		_ = sqlDB.Close()
-		return nil, fmt.Errorf("ping postgres: %w", err)
-	}
-
 	return &DB{DB: sqlDB, obs: obs}, nil
 }
 
@@ -72,28 +68,32 @@ func (db *DB) HealthCheck(ctx context.Context) error {
 	return db.DB.PingContext(ctx)
 }
 
-// ExecContext executes a query with telemetry.
-func (db *DB) ExecContext(ctx context.Context, query string, args ...any) (any, error) {
-	return db.execOrQuery(ctx, "ExecContext", query, func() (any, error) {
-		return db.DB.ExecContext(ctx, query, args...)
-	})
+// ExecContext executes a query with telemetry, returning the real
+// database/sql types of the embedded *sqlx.DB.
+func (db *DB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	ctx, finish := db.startSpan(ctx, "ExecContext", query)
+	res, err := db.DB.ExecContext(ctx, query, args...)
+	finish(ctx, err)
+	return res, err
 }
 
-// QueryContext executes a query with telemetry.
-func (db *DB) QueryContext(ctx context.Context, query string, args ...any) (any, error) {
-	return db.execOrQuery(ctx, "QueryContext", query, func() (any, error) {
-		return db.DB.QueryContext(ctx, query, args...)
-	})
+// QueryContext executes a query with telemetry, returning the real
+// database/sql types of the embedded *sqlx.DB.
+func (db *DB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	ctx, finish := db.startSpan(ctx, "QueryContext", query)
+	rows, err := db.DB.QueryContext(ctx, query, args...)
+	finish(ctx, err)
+	return rows, err
 }
 
-func (db *DB) execOrQuery(ctx context.Context, op, query string, fn func() (any, error)) (any, error) {
+// startSpan begins a telemetry span for op and returns the possibly-enriched
+// context plus a finish function that records duration, metrics and errors.
+func (db *DB) startSpan(ctx context.Context, op, query string) (context.Context, func(context.Context, error)) {
 	if db.obs.Tracer == nil {
-		return fn()
+		return ctx, func(context.Context, error) {}
 	}
 
 	ctx, span := db.obs.Tracer.Start(ctx, "postgres."+op)
-	defer span.End()
-
 	span.SetAttributes(
 		observability.String("db.system", "postgresql"),
 		observability.String("db.statement", query),
@@ -101,23 +101,22 @@ func (db *DB) execOrQuery(ctx context.Context, op, query string, fn func() (any,
 	)
 
 	start := time.Now()
-	res, err := fn()
-	duration := time.Since(start)
+	return ctx, func(ctx context.Context, err error) {
+		defer span.End()
 
-	if db.obs.Meter != nil {
-		status := "ok"
-		if err != nil {
-			status = "error"
+		if db.obs.Meter != nil {
+			status := "ok"
+			if err != nil {
+				status = "error"
+			}
+			db.obs.Meter.RecordDuration(ctx, "db_query_duration_ms", time.Since(start),
+				observability.String("db.operation", op),
+				observability.String("db.status", status),
+			)
 		}
-		db.obs.Meter.RecordDuration(ctx, "db_query_duration_ms", duration,
-			observability.String("db.operation", op),
-			observability.String("db.status", status),
-		)
-	}
 
-	if err != nil {
-		span.RecordError(err)
+		if err != nil {
+			span.RecordError(err)
+		}
 	}
-
-	return res, err
 }
