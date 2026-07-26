@@ -143,8 +143,23 @@ Use the go-observability adapter for production:
 ```go
 import "github.com/katana-studio/go-commons-libs/observability/adapters/goobservability"
 
-obs := goobservability.New(goobservability.Config{ServiceName: "my-service"})
+obs, err := goobservability.New(goobservability.Config{ServiceName: "my-service"})
+if err != nil {
+    return fmt.Errorf("init observability: %w", err)
+}
 ```
+
+## Examples
+
+Runnable examples per package (see `examples/`):
+
+| Example | What it shows |
+|---------|---------------|
+| `postgres-only` | PostgreSQL connector standalone |
+| `redis-cache` | Cache-aside with `GetOrSet` |
+| `nats-pubsub` | JetStream publish/subscribe |
+| `clickhouse-analytics` | Buffered analytics events |
+| `full-observability` | All signals wired through the `goobservability` adapter |
 
 ## Architecture
 

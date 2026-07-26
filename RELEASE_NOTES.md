@@ -36,7 +36,8 @@
   established after cancellation is closed immediately).
 - **postgres**: `New` no longer pings twice (`sqlx.ConnectContext` already
   verifies connectivity).
-- Internal: custom `atomicBool` replaced by `sync/atomic.Bool`.
+- Internal: `nats` now uses `sync/atomic.Bool` (the `clickhouse` package still
+  has its own internal `atomicBool`; cleanup is planned in a future change).
 
 ### Breaking Changes
 
