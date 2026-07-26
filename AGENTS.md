@@ -71,8 +71,10 @@ Regras-chave destiladas (aplicar em todo código novo e nas correções):
   ClickHouse, ou todos. **Nenhum conector pode depender de outro conector** — o único
   acoplamento permitido é ao pacote `observability/` (interface comum). Nenhum change
   pode introduzir import cruzado entre `postgres/`, `redis/`, `nats/`, `clickhouse/`
-  e `sqlite/`. Dependências pesadas de um módulo (ex.: driver, CGO) não podem vazar
-  para quem consome outro módulo.
+  e `sqlite/`. **Decisão (change `modularize-go-modules`): módulo Go único** — o
+  module graph pruning (Go ≥ 1.17) já isola as dependências por pacote importado;
+  multi-módulo foi rejeitado e será reavaliado apenas na v1.0 ou diante de demanda
+  real de versionamento independente por conector.
 - **Construtor padrão:** `New(ctx context.Context, cfg Config, obs *observability.Observability) (*T, error)`
   — fail-fast com ping/dial no construtor; fechar recursos parciais em erro.
 - **Config por valor** com defaults aplicados no `New`; documentar cada campo.
@@ -121,7 +123,8 @@ dívida `atomicBool`/`noopSpan` do clickhouse.
   `MaxRetries <= 0 → 3` idem.
 - Observability: `Logger` não consumido por nenhum módulo; cache de instrumentos
   sem limite; `RecordDuration` sem `WithUnit("ms")`.
-- Geral: deps test-only no grafo de módulos (ver `modularize-go-modules`).
+- Geral: nenhum pendente de módulos — decisão de módulo único registrada na spec
+  `modularity` (change `modularize-go-modules`).
 
 ## 5. Workflow — SDD com OpenSpec
 

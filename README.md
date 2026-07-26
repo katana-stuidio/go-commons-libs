@@ -14,6 +14,12 @@ Independent, reusable infrastructure packages for Go 1.26.3.
 | `sqlite` | Test-only SQLite helper | `github.com/katana-studio/go-commons-libs/sqlite` |
 
 > **Golden Rule:** Import only what you use. Each package is independent.
+>
+> **Module layout:** this repository is a single Go module, but Go's module graph
+> pruning (Go >= 1.17) ensures your build only downloads and compiles the
+> dependencies of the packages you actually import. Importing only `postgres`
+> pulls just pgx/sqlx — never clickhouse-go, nats.go, go-redis, the CGO sqlite
+> driver, or test-only dependencies (testcontainers, goleak).
 
 ## Quick Start
 
