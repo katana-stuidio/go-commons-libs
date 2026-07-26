@@ -2,7 +2,7 @@ schema: spec-driven
 
 # Project context — shown to AI when creating artifacts.
 context: |
-  Tech stack: Go 1.26.3, pgx/v5 + sqlx, go-redis/v9, nats.go (JetStream),
+  Tech stack: Go 1.26.4, pgx/v5 + sqlx, go-redis/v9, nats.go (JetStream),
   clickhouse-go/v2, mattn/go-sqlite3 (test-only), OpenTelemetry v1.44,
   testify, testcontainers-go, goleak.
 

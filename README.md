@@ -1,6 +1,6 @@
 # go-commons-libs
 
-Independent, reusable infrastructure packages for Go 1.26.3.
+Independent, reusable infrastructure packages for Go 1.26.4.
 
 ## Packages
 
@@ -188,7 +188,7 @@ Runnable examples per package (see `examples/`):
 
 ## Requirements
 
-- Go 1.26.3+
+- Go 1.26.4+
 - See `go.mod` for package-specific dependencies
 
 ## Testing

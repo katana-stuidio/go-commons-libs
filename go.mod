@@ -1,6 +1,6 @@
 module github.com/katana-studio/go-commons-libs
 
-go 1.26.3
+go 1.26.4
 
 require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.37.2

@@ -5,7 +5,7 @@ observabilidade integrada (OpenTelemetry) via interface própria (`observability
 
 - **Módulo:** `github.com/katana-studio/go-commons-libs`
 - **Versão:** 0.1.0 (ver `VERSION`)
-- **Go:** 1.26.3
+- **Go:** 1.26.4
 
 ---
 

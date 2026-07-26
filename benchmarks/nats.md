@@ -3,7 +3,7 @@
 Baseline recorded at change creation.
 
 ## Environment
-- Go 1.26.3
+- Go 1.26.4
 - NATS Server 2
 - nats.go
 

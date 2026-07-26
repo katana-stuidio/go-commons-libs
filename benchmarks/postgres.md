@@ -3,7 +3,7 @@
 Baseline recorded at change creation.
 
 ## Environment
-- Go 1.26.3
+- Go 1.26.4
 - PostgreSQL 16
 - pgx/v5 + sqlx
 
