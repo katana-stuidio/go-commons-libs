@@ -2,6 +2,7 @@ package clickhouse
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"sync"
 	"testing"
@@ -41,6 +42,70 @@ func TestConfigDefaults(t *testing.T) {
 	}
 	if cfg.OnFlushError != nil {
 		t.Error("OnFlushError default should be nil")
+	}
+	if cfg.Username != "default" {
+		t.Errorf("Username = %q, want default", cfg.Username)
+	}
+	if cfg.Password != "" {
+		t.Errorf("Password = %q, want empty", cfg.Password)
+	}
+	if cfg.TLSConfig != nil {
+		t.Error("TLSConfig default should be nil")
+	}
+	if cfg.DialTimeout != 5*time.Second {
+		t.Errorf("DialTimeout = %v, want 5s", cfg.DialTimeout)
+	}
+}
+
+func TestConfigOptions(t *testing.T) {
+	tlsCfg := &tls.Config{ServerName: "ch.example.com"}
+	cfg := Config{
+		Addr:        "localhost:9440",
+		Database:    "analytics",
+		Username:    "svc",
+		Password:    "secret",
+		TLSConfig:   tlsCfg,
+		DialTimeout: 7 * time.Second,
+	}
+	opts := cfg.options()
+	if len(opts.Addr) != 1 || opts.Addr[0] != cfg.Addr {
+		t.Errorf("Addr = %v, want [%s]", opts.Addr, cfg.Addr)
+	}
+	if opts.Auth.Database != "analytics" {
+		t.Errorf("Auth.Database = %q, want analytics", opts.Auth.Database)
+	}
+	if opts.Auth.Username != "svc" {
+		t.Errorf("Auth.Username = %q, want svc", opts.Auth.Username)
+	}
+	if opts.Auth.Password != "secret" {
+		t.Errorf("Auth.Password = %q, want secret", opts.Auth.Password)
+	}
+	if opts.TLS != tlsCfg {
+		t.Errorf("TLS = %v, want the exact *tls.Config passed in", opts.TLS)
+	}
+	if opts.DialTimeout != 7*time.Second {
+		t.Errorf("DialTimeout = %v, want 7s", opts.DialTimeout)
+	}
+}
+
+func TestConfigOptions_Defaults(t *testing.T) {
+	cfg := Config{}
+	cfg.setDefaults()
+	opts := cfg.options()
+	if opts.Auth.Database != "default" {
+		t.Errorf("Auth.Database = %q, want default", opts.Auth.Database)
+	}
+	if opts.Auth.Username != "default" {
+		t.Errorf("Auth.Username = %q, want default", opts.Auth.Username)
+	}
+	if opts.Auth.Password != "" {
+		t.Errorf("Auth.Password = %q, want empty", opts.Auth.Password)
+	}
+	if opts.TLS != nil {
+		t.Errorf("TLS = %v, want nil (plaintext)", opts.TLS)
+	}
+	if opts.DialTimeout != 5*time.Second {
+		t.Errorf("DialTimeout = %v, want 5s", opts.DialTimeout)
 	}
 }
 
@@ -220,6 +285,20 @@ func eventNames(events []Event) string {
 		names += e.Name
 	}
 	return names + "]"
+}
+
+func TestNew_DialTimeout(t *testing.T) {
+	ctx := context.Background()
+	start := time.Now()
+	// 192.0.2.0/24 (TEST-NET-1, RFC 5737) is unroutable: the dial must fail
+	// near DialTimeout instead of blocking indefinitely.
+	_, err := New(ctx, Config{Addr: "192.0.2.1:9000", DialTimeout: 300 * time.Millisecond}, observability.NoOp())
+	if err == nil {
+		t.Fatal("expected dial error against unreachable address")
+	}
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Errorf("New took %v, expected failure near the 300ms DialTimeout", elapsed)
+	}
 }
 
 func TestNew_InvalidAddr(t *testing.T) {

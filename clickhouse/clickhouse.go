@@ -3,10 +3,16 @@
 // Events are buffered in memory and persisted in batches to a generic table
 // (timestamp, name, payload JSON). The target table must exist on the server,
 // or Config.AutoCreateTable must be set so the constructor creates it.
+//
+// Plaintext connections without a password (the defaults) are suitable only
+// for local development. Production deployments should set Config.Username,
+// Config.Password and Config.TLSConfig. Never log a Config value, as it
+// contains credentials; the library itself never logs them.
 package clickhouse
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,6 +59,19 @@ type Config struct {
 	// background (ticker) flush fails (default: nil, error discarded). It runs on
 	// the ticker goroutine, so it must be lightweight and safe for concurrent use.
 	OnFlushError func(error)
+	// Username is the authentication user (default: default).
+	Username string
+	// Password is the authentication password (default: empty).
+	Password string
+	// TLSConfig enables TLS on the native protocol when non-nil (default: nil
+	// = plaintext). It is injected ready by the caller, following the
+	// redis.Config pattern: the caller controls CAs, certificates and
+	// versions, and the library never sets InsecureSkipVerify on its own.
+	TLSConfig *tls.Config
+	// DialTimeout is the timeout for establishing a connection (default: 5s).
+	// Values <= 0 fall back to the default, which is more forgiving than the
+	// driver's implicit 1s for real networks and container startup latency.
+	DialTimeout time.Duration
 }
 
 func (c *Config) setDefaults() {
@@ -73,6 +92,28 @@ func (c *Config) setDefaults() {
 	}
 	if c.MaxBufferEvents <= 0 {
 		c.MaxBufferEvents = 10 * c.BatchSize
+	}
+	if c.Username == "" {
+		c.Username = "default"
+	}
+	if c.DialTimeout <= 0 {
+		c.DialTimeout = 5 * time.Second
+	}
+}
+
+// options builds the clickhouse-go driver options from the config. It is a
+// pure function of the receiver, kept separate from New so the auth, TLS and
+// dial timeout wiring can be unit tested without a server.
+func (c *Config) options() *clickhouse.Options {
+	return &clickhouse.Options{
+		Addr: []string{c.Addr},
+		Auth: clickhouse.Auth{
+			Database: c.Database,
+			Username: c.Username,
+			Password: c.Password,
+		},
+		TLS:         c.TLSConfig,
+		DialTimeout: c.DialTimeout,
 	}
 }
 
@@ -121,10 +162,7 @@ func New(ctx context.Context, cfg Config, obs observability.Observability) (*Sto
 		return nil, fmt.Errorf("clickhouse: invalid table name %q: must match %s", cfg.Table, tableNamePattern)
 	}
 
-	conn, err := clickhouse.Open(&clickhouse.Options{
-		Addr: []string{cfg.Addr},
-		Auth: clickhouse.Auth{Database: cfg.Database},
-	})
+	conn, err := clickhouse.Open(cfg.options())
 	if err != nil {
 		return nil, fmt.Errorf("connect clickhouse: %w", err)
 	}
