@@ -4,11 +4,14 @@
 // This package is optional; consumers that do not use go-observability
 // can implement the observability interfaces directly or use observability.NoOp().
 //
-// Breaking Changes (v0.1.0)
+// Breaking Changes
 //
-//	New(cfg Config) now returns (observability.Observability, error) because the
-//	underlying go-observability library may fail during initialization (e.g. invalid
-//	log level). Swallowing this error would cause silent initialization failures.
+//	New(cfg Config) now returns (*Adapter, error). Adapter embeds
+//	observability.Observability (so usage by connectors is unchanged) and
+//	exposes Shutdown(ctx) for graceful flush of logs, traces and metrics.
+//	The error return exists because the underlying go-observability library
+//	may fail during initialization (e.g. invalid log level). Swallowing this
+//	error would cause silent initialization failures.
 //
 // Known Limitations
 //
@@ -18,9 +21,6 @@
 //     is lost without notification.
 //   - The instrument cache (sync.Map) grows without bound. Use bounded metric
 //     names to avoid unbounded memory growth.
-//   - Shutdown lifecycle is not exposed. Callers who need graceful flush of
-//     logs, traces or metrics should retain the go-observability instance
-//     separately.
 package goobservability
 
 import (
@@ -33,6 +33,7 @@ import (
 	golog "github.com/katana-studio/go-observability/logger"
 	goobs "github.com/katana-studio/go-observability/observability"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	otelmetric "go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -53,8 +54,33 @@ type Config struct {
 	RuntimeMetrics bool
 }
 
-// New creates an observability.Observability backed by go-observability.
-func New(cfg Config) (observability.Observability, error) {
+// Adapter bridges the observability interfaces to go-observability and owns
+// the lifecycle of the underlying telemetry providers.
+//
+// Adapter embeds observability.Observability, so it can be used anywhere an
+// observability.Observability value is expected (pass adapter.Observability
+// to the connectors). Callers must call Shutdown on process exit to flush
+// pending spans and metrics.
+type Adapter struct {
+	observability.Observability
+	shutdownOnce sync.Once
+	shutdown     func(ctx context.Context) error
+}
+
+// Shutdown gracefully shuts down the underlying go-observability instance,
+// flushing and closing the tracer and meter providers. It delegates to
+// go-observability's Observability.Shutdown and is idempotent: repeated
+// calls return immediately without additional effects.
+func (a *Adapter) Shutdown(ctx context.Context) error {
+	var err error
+	a.shutdownOnce.Do(func() {
+		err = a.shutdown(ctx)
+	})
+	return err
+}
+
+// New creates an Adapter backed by go-observability.
+func New(cfg Config) (*Adapter, error) {
 	if cfg.LogLevel == "" {
 		cfg.LogLevel = "info"
 	}
@@ -74,7 +100,7 @@ func New(cfg Config) (observability.Observability, error) {
 		RuntimeMetrics: cfg.RuntimeMetrics,
 	})
 	if err != nil {
-		return observability.Observability{}, fmt.Errorf("initialize go-observability: %w", err)
+		return nil, fmt.Errorf("initialize go-observability: %w", err)
 	}
 
 	var tracer trace.Tracer
@@ -94,11 +120,14 @@ func New(cfg Config) (observability.Observability, error) {
 		}
 	}
 
-	return observability.New(
-		&adapterLogger{log: o.Logger()},
-		&adapterTracer{tracer: tracer},
-		&adapterMeter{meter: meter},
-	), nil
+	return &Adapter{
+		Observability: observability.New(
+			&adapterLogger{log: o.Logger()},
+			&adapterTracer{tracer: tracer},
+			&adapterMeter{meter: meter},
+		),
+		shutdown: o.Shutdown,
+	}, nil
 }
 
 // adapterLogger wraps go-observability logger to satisfy observability.Logger.
@@ -107,18 +136,30 @@ type adapterLogger struct {
 }
 
 func (l *adapterLogger) Debug(ctx context.Context, msg string, attrs ...observability.Attribute) {
+	if l.log == nil {
+		return
+	}
 	l.log.Debug(ctx, msg, toLoggerFields(attrs)...)
 }
 
 func (l *adapterLogger) Info(ctx context.Context, msg string, attrs ...observability.Attribute) {
+	if l.log == nil {
+		return
+	}
 	l.log.Info(ctx, msg, toLoggerFields(attrs)...)
 }
 
 func (l *adapterLogger) Warn(ctx context.Context, msg string, attrs ...observability.Attribute) {
+	if l.log == nil {
+		return
+	}
 	l.log.Warn(ctx, msg, toLoggerFields(attrs)...)
 }
 
 func (l *adapterLogger) Error(ctx context.Context, msg string, err error, attrs ...observability.Attribute) {
+	if l.log == nil {
+		return
+	}
 	fields := make([]golog.Field, 0, len(attrs)+1)
 	if err != nil {
 		fields = append(fields, golog.Error(err))
@@ -134,7 +175,7 @@ type adapterTracer struct {
 
 func (t *adapterTracer) Start(ctx context.Context, name string) (context.Context, observability.Span) {
 	if t.tracer == nil {
-		return ctx, &noopSpan{}
+		return ctx, observability.NoopSpan{}
 	}
 	ctx, span := t.tracer.Start(ctx, name)
 	return ctx, &adapterSpan{span: span}
@@ -160,6 +201,7 @@ func (s *adapterSpan) SetAttributes(attrs ...observability.Attribute) {
 func (s *adapterSpan) RecordError(err error) {
 	if s.span != nil && err != nil {
 		s.span.RecordError(err)
+		s.span.SetStatus(codes.Error, err.Error())
 	}
 }
 
@@ -261,9 +303,3 @@ func toOTelAttributes(attrs []observability.Attribute) []attribute.KeyValue {
 	}
 	return kvs
 }
-
-type noopSpan struct{}
-
-func (n *noopSpan) End()                                     {}
-func (n *noopSpan) SetAttributes(...observability.Attribute) {}
-func (n *noopSpan) RecordError(error)                        {}

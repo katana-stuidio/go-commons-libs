@@ -93,19 +93,35 @@ Regras-chave destiladas (aplicar em todo código novo e nas correções):
 
 ## 4. Pontos de atenção conhecidos
 
-Análise estática completa em `analise-codigo.html` (25/07/2026). Resumo dos críticos/altos
-que as correções devem endereçar (sempre via OpenSpec, ver seção 5):
+Análise estática completa em `analise-codigo.html` (25/07/2026). Status após as
+Ondas 1 e 2 (ver `openspec/changes/archive/`):
 
-1. `clickhouse.Flush` é stub que descarta dados silenciosamente (`clickhouse.go:147`).
-2. Benchmark do Postgres vaza `*sql.Rows` e trava o pool (`bench_test.go:34`).
-3. Retry do NATS `Publish` gera novo Msg-ID por tentativa — quebra dedup (`nats.go:211`).
-4. ClickHouse sem auth/TLS na `Config` (`clickhouse.go:74`).
-5. SQLite `:memory:` cria bancos distintos por conexão do pool (`sqlite.go:14`).
-6. Redis `GetOrSet` vulnerável a cache stampede (`redis.go:75`).
-7. Benchmarks de todos os módulos sempre dão skip (endereços inalcançáveis).
-8. Adaptador `goobservability` sem `Shutdown` — telemetria perdida no fim do processo.
-9. README com exemplo que não compila (linha 146); LICENSE ausente.
-10. CI sem cobertura, `govulncheck` e lint real (só gofmt+vet).
+**Resolvidos (Onda 1):** stub do `clickhouse.Flush` 🔴; benchmark do postgres
+vazando rows 🔴; benchmarks sempre skip; Msg-ID por retry no NATS; SQLite
+`:memory:` multi-conexão; README que não compilava + LICENSE ausente.
+
+**Resolvidos (Onda 2):** ClickHouse sem auth/TLS; stampede no `GetOrSet`
+(singleflight + factory com ctx — breaking); lifecycle padronizado
+`Shutdown(ctx)` nos 4 conectores (breaking); adaptador com `Shutdown` idempotente
+(breaking), nil-guard no logger e `RecordError` com `SetStatus(codes.Error)`;
+dívida `atomicBool`/`noopSpan` do clickhouse.
+
+**Ainda abertos (Onda 3):**
+1. CI sem cobertura, `govulncheck` e lint real (só gofmt+vet) — change `improve-ci`.
+2. Testes "fantasma" que nunca falham (`postgres_test.go:43`, `nats_test.go:55`)
+   e teste confuso `TestToOTelAttributes_UnknownType` — change `fix-ghost-tests`.
+
+**Backlog médio (changes futuros, avaliar com primeiro consumidor):**
+- Postgres: instrumentação parcial via embedding (Get/Select/Queryx sem telemetria),
+  gate Tracer/Meter inconsistente, `db.statement` com query completa (PII/cardinalidade),
+  `ConnMaxIdleTime` não exposto.
+- NATS: overflow no backoff com MaxRetries alto; TOCTOU em `EnsureStream`;
+  `MaxRetries <= 0 → 3` impede desligar retries; `PublishAsync` ausente.
+- Redis: `Publish` sem wrap de erro; sem `Username`/ACL; Config sem pool/timeouts;
+  `MaxRetries <= 0 → 3` idem.
+- Observability: `Logger` não consumido por nenhum módulo; cache de instrumentos
+  sem limite; `RecordDuration` sem `WithUnit("ms")`.
+- Geral: deps test-only no grafo de módulos (ver `modularize-go-modules`).
 
 ## 5. Workflow — SDD com OpenSpec
 

@@ -12,14 +12,15 @@ func main() {
 	ctx := context.Background()
 
 	// Use the go-observability adapter for production telemetry
-	obs, err := goobservability.New(goobservability.Config{
+	adapter, err := goobservability.New(goobservability.Config{
 		ServiceName: "example-service",
 		Environment: "production",
 	})
 	if err != nil {
 		panic(err)
 	}
+	defer func() { _ = adapter.Shutdown(ctx) }()
 
-	obs.Logger.Info(ctx, "service starting", observability.String("version", "0.1.0"))
+	adapter.Logger.Info(ctx, "service starting", observability.String("version", "0.1.0"))
 	fmt.Println("observability configured")
 }

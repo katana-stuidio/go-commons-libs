@@ -141,11 +141,23 @@ obs := observability.NoOp()
 
 Use the go-observability adapter for production:
 ```go
-import "github.com/katana-studio/go-commons-libs/observability/adapters/goobservability"
+import (
+    "context"
+    "fmt"
 
-obs, err := goobservability.New(goobservability.Config{ServiceName: "my-service"})
-if err != nil {
-    return fmt.Errorf("init observability: %w", err)
+    "github.com/katana-studio/go-commons-libs/observability/adapters/goobservability"
+    "github.com/katana-studio/go-commons-libs/postgres"
+)
+
+func connect(ctx context.Context, dsn string) (*postgres.DB, error) {
+    adapter, err := goobservability.New(goobservability.Config{ServiceName: "my-service"})
+    if err != nil {
+        return nil, fmt.Errorf("init observability: %w", err)
+    }
+    defer adapter.Shutdown(ctx) // flushes pending spans and metrics; idempotent
+
+    // Pass the embedded Observability value to the connectors.
+    return postgres.New(ctx, postgres.Config{DSN: dsn}, adapter.Observability)
 }
 ```
 

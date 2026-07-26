@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -19,7 +20,7 @@ import (
 // --- New constructor tests ---
 
 func TestNew_ValidConfig(t *testing.T) {
-	obs, err := New(Config{
+	adapter, err := New(Config{
 		ServiceName:    "test-service",
 		ServiceVersion: "1.0.0",
 		Environment:    "test",
@@ -27,9 +28,10 @@ func TestNew_ValidConfig(t *testing.T) {
 		LogFormat:      "json",
 	})
 	require.NoError(t, err)
-	require.NotNil(t, obs.Logger)
-	require.NotNil(t, obs.Tracer)
-	require.NotNil(t, obs.Meter)
+	require.NotNil(t, adapter)
+	require.NotNil(t, adapter.Logger)
+	require.NotNil(t, adapter.Tracer)
+	require.NotNil(t, adapter.Meter)
 }
 
 func TestNew_InvalidLogLevel(t *testing.T) {
@@ -42,13 +44,51 @@ func TestNew_InvalidLogLevel(t *testing.T) {
 }
 
 func TestNew_Defaults(t *testing.T) {
-	obs, err := New(Config{
+	adapter, err := New(Config{
 		ServiceName: "test",
 	})
 	require.NoError(t, err)
-	require.NotNil(t, obs.Logger)
-	require.NotNil(t, obs.Tracer)
-	require.NotNil(t, obs.Meter)
+	require.NotNil(t, adapter.Logger)
+	require.NotNil(t, adapter.Tracer)
+	require.NotNil(t, adapter.Meter)
+}
+
+// --- Lifecycle tests ---
+
+func TestAdapter_ShutdownDelegatesAndIsIdempotent(t *testing.T) {
+	calls := 0
+	adapter := &Adapter{
+		Observability: observability.NoOp(),
+		shutdown: func(context.Context) error {
+			calls++
+			return nil
+		},
+	}
+
+	require.NoError(t, adapter.Shutdown(context.Background()))
+	require.NoError(t, adapter.Shutdown(context.Background()))
+	assert.Equal(t, 1, calls, "underlying shutdown must be invoked exactly once")
+}
+
+func TestAdapter_ShutdownRealPath(t *testing.T) {
+	adapter, err := New(Config{
+		ServiceName:    "shutdown-test",
+		ServiceVersion: "1.0.0",
+		Environment:    "test",
+		TracingEnabled: true,
+		MetricsEnabled: true,
+	})
+	require.NoError(t, err)
+
+	ctx := context.Background()
+	_, span := adapter.Tracer.Start(ctx, "pending-span")
+	span.End()
+	adapter.Meter.IncrementCounter(ctx, "shutdown_counter")
+
+	// First call flushes/closes the providers via go-observability.Shutdown.
+	require.NoError(t, adapter.Shutdown(ctx))
+	// Second call is a no-op and must not block or error.
+	require.NoError(t, adapter.Shutdown(ctx))
 }
 
 // --- Logger integration tests ---
@@ -78,6 +118,20 @@ func TestAdapterLogger_ErrorIncludesErr(t *testing.T) {
 	al.Error(ctx, "no error", nil, observability.String("k", "v"))
 	// Must not panic when attrs is empty.
 	al.Error(ctx, "no attrs", errors.New("boom"))
+}
+
+func TestAdapterLogger_NilLogger(t *testing.T) {
+	al := &adapterLogger{log: nil}
+	ctx := context.Background()
+
+	// Every method must be a safe no-op when the underlying logger is nil.
+	assert.NotPanics(t, func() {
+		al.Debug(ctx, "debug msg", observability.String("k", "v"))
+		al.Info(ctx, "info msg", observability.Int("n", 42))
+		al.Warn(ctx, "warn msg")
+		al.Error(ctx, "error msg", errors.New("boom"), observability.Bool("fatal", true))
+		al.Error(ctx, "nil error", nil)
+	})
 }
 
 // --- Tracer / Span integration tests ---
@@ -118,6 +172,29 @@ func TestAdapterTracer_StartSpan(t *testing.T) {
 	assert.Equal(t, attribute.BoolValue(true), attrs["key4"])
 
 	assert.Len(t, s.Events, 1)
+	assert.Equal(t, "exception", s.Events[0].Name)
+}
+
+func TestAdapterSpan_RecordErrorSetsStatus(t *testing.T) {
+	exp := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
+	defer func() { _ = tp.Shutdown(context.Background()) }()
+
+	at := &adapterTracer{tracer: tp.Tracer("test")}
+	_, span := at.Start(context.Background(), "failing-operation")
+
+	recordErr := errors.New("database unavailable")
+	span.RecordError(recordErr)
+	span.End()
+
+	require.NoError(t, tp.ForceFlush(context.Background()))
+	spans := exp.GetSpans()
+	require.Len(t, spans, 1)
+
+	s := spans[0]
+	assert.Equal(t, codes.Error, s.Status.Code)
+	assert.Contains(t, s.Status.Description, recordErr.Error())
+	require.Len(t, s.Events, 1)
 	assert.Equal(t, "exception", s.Events[0].Name)
 }
 
@@ -219,7 +296,7 @@ func TestToOTelAttributes_UnknownType(t *testing.T) {
 // --- Full adapter integration test ---
 
 func TestAdapter_FullIntegration(t *testing.T) {
-	obs, err := New(Config{
+	adapter, err := New(Config{
 		ServiceName:    "integration-test",
 		ServiceVersion: "1.0.0",
 		Environment:    "test",
@@ -229,7 +306,9 @@ func TestAdapter_FullIntegration(t *testing.T) {
 		MetricsEnabled: true,
 	})
 	require.NoError(t, err)
+	defer func() { _ = adapter.Shutdown(context.Background()) }()
 
+	obs := adapter.Observability
 	ctx := context.Background()
 
 	// Logger
