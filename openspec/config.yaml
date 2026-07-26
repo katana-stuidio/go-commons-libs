@@ -1,20 +1,35 @@
 schema: spec-driven
 
-# Project context (optional)
-# This is shown to AI when creating artifacts.
-# Add your tech stack, conventions, style guides, domain knowledge, etc.
-# Example:
-#   context: |
-#     Tech stack: TypeScript, React, Node.js
-#     We use conventional commits
-#     Domain: e-commerce platform
+# Project context — shown to AI when creating artifacts.
+context: |
+  Tech stack: Go 1.26.3, pgx/v5 + sqlx, go-redis/v9, nats.go (JetStream),
+  clickhouse-go/v2, mattn/go-sqlite3 (test-only), OpenTelemetry v1.44,
+  testify, testcontainers-go, goleak.
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always include a "Non-goals" section
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+  Estilo: Google Go Style Guide (https://google.github.io/styleguide/go/) —
+  ver AGENTS.md na raiz. Erros com fmt.Errorf + %w e sentinelas exportadas
+  (errors.Is). Construtor padrão New(ctx, cfg, obs) com fail-fast.
+  Telemetria (spans + métricas) nas operações públicas, sem PII/cardinalidade
+  alta. Lifecycle convergindo para Shutdown(ctx) idempotente (sync.Once).
+
+  Qualidade: gofmt, go vet e go test -race devem passar. Testes de integração
+  com testcontainers (pulam sem Docker). Proibido "teste fantasma" (que só
+  faz t.Log no caminho de erro esperado). Benchmarks devem ser executáveis.
+
+  Workflow: correções seguem o plano de 3 ondas em AGENTS.md seção 4/5
+  (análise completa em analise-codigo.html). Um change por tema coeso.
+  Documentação em português; código e comentários de código em inglês.
+
+  Princípio nº 1 — MODULARIDADE (à la carte): cada conector é independente;
+  o usuário escolhe só o que precisa (só postgres, só nats, só redis, só
+  clickhouse, ou todos). Proibido import cruzado entre conectores — único
+  acoplamento permitido é ao pacote observability/. Dependências pesadas de
+  um módulo não podem vazar para consumidores de outro.
+
+rules:
+  proposal:
+    - Incluir seção "Non-goals"
+    - Referenciar os achados da análise (analise-codigo.html) com arquivo:linha
+  tasks:
+    - Quebrar tasks em passos pequenos e verificáveis
+    - Toda task de código deve terminar com verificação (go test -race do pacote)

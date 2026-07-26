@@ -27,6 +27,13 @@ go.work.sum
 # env file
 .env
 
+# Example binaries (go build ./... inside examples/)
+examples/postgres-only/postgres-only
+examples/redis-cache/redis-cache
+examples/nats-pubsub/nats-pubsub
+examples/clickhouse-analytics/clickhouse-analytics
+examples/full-observability/full-observability
+
 # Editor/IDE
 # .idea/
 # .vscode/

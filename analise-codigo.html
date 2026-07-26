@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Análise de Código — go-commons-libs v0.1.0</title>
+<style>
+  :root {
+    --bg: #0f1420;
+    --surface: #171e2e;
+    --surface2: #1e2740;
+    --border: #2a3554;
+    --text: #e6e9f2;
+    --muted: #9aa5c0;
+    --accent: #6ea8fe;
+    --crit: #ff5c6c;
+    --alto: #ff9f43;
+    --medio: #ffd166;
+    --baixo: #6ea8fe;
+    --ok: #4ade80;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", Roboto, -apple-system, sans-serif;
+    line-height: 1.6;
+    padding: 2rem 1rem;
+  }
+  .container { max-width: 1100px; margin: 0 auto; }
+  header {
+    background: linear-gradient(135deg, #1b2440, #131a2c);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 2.5rem;
+    margin-bottom: 2rem;
+  }
+  header h1 { font-size: 1.9rem; margin-bottom: .5rem; }
+  header p { color: var(--muted); }
+  .meta { display: flex; flex-wrap: wrap; gap: 1.5rem; margin-top: 1.2rem; font-size: .85rem; color: var(--muted); }
+  .meta strong { color: var(--text); }
+
+  h2 {
+    font-size: 1.4rem;
+    margin: 2.5rem 0 1rem;
+    padding-bottom: .5rem;
+    border-bottom: 2px solid var(--border);
+  }
+  h3 { font-size: 1.1rem; margin: 1.5rem 0 .75rem; color: var(--accent); }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; margin: 1.5rem 0; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.2rem;
+    text-align: center;
+  }
+  .card .num { font-size: 2.2rem; font-weight: 700; }
+  .card .lbl { color: var(--muted); font-size: .85rem; text-transform: uppercase; letter-spacing: .05em; }
+  .card.crit .num { color: var(--crit); }
+  .card.alto .num { color: var(--alto); }
+  .card.medio .num { color: var(--medio); }
+  .card.baixo .num { color: var(--baixo); }
+  .card.ok .num { color: var(--ok); }
+
+  .finding {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--border);
+    border-radius: 10px;
+    padding: 1.1rem 1.3rem;
+    margin: .9rem 0;
+  }
+  .finding.crit  { border-left-color: var(--crit); }
+  .finding.alto  { border-left-color: var(--alto); }
+  .finding.medio { border-left-color: var(--medio); }
+  .finding.baixo { border-left-color: var(--baixo); }
+  .finding.ok    { border-left-color: var(--ok); }
+  .finding h4 { font-size: 1rem; margin-bottom: .4rem; display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+  .finding p, .finding li { color: #c7cde0; font-size: .95rem; }
+  .finding ul { padding-left: 1.3rem; margin-top: .4rem; }
+
+  .badge {
+    display: inline-block;
+    font-size: .7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    padding: .15rem .55rem;
+    border-radius: 999px;
+  }
+  .badge.crit  { background: rgba(255,92,108,.15); color: var(--crit); border: 1px solid rgba(255,92,108,.4); }
+  .badge.alto  { background: rgba(255,159,67,.15); color: var(--alto); border: 1px solid rgba(255,159,67,.4); }
+  .badge.medio { background: rgba(255,209,102,.15); color: var(--medio); border: 1px solid rgba(255,209,102,.4); }
+  .badge.baixo { background: rgba(110,168,254,.15); color: var(--baixo); border: 1px solid rgba(110,168,254,.4); }
+  .badge.ok    { background: rgba(74,222,128,.12); color: var(--ok); border: 1px solid rgba(74,222,128,.4); }
+
+  .loc {
+    font-family: "JetBrains Mono", Consolas, monospace;
+    font-size: .78rem;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    padding: .1rem .5rem;
+    border-radius: 6px;
+    color: var(--accent);
+  }
+  pre {
+    background: #0b0f1a;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: .9rem 1.1rem;
+    overflow-x: auto;
+    margin: .7rem 0;
+    font-size: .85rem;
+  }
+  code { font-family: "JetBrains Mono", Consolas, monospace; color: #a5d6ff; }
+  p code, li code { background: var(--surface2); padding: .1rem .35rem; border-radius: 4px; font-size: .85em; }
+
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .92rem; }
+  th, td { text-align: left; padding: .7rem .9rem; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); text-transform: uppercase; font-size: .75rem; letter-spacing: .05em; }
+  tr:hover td { background: rgba(110,168,254,.04); }
+
+  .summary-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.5rem 1.8rem;
+    margin: 1rem 0;
+  }
+  .summary-box ol { padding-left: 1.4rem; }
+  .summary-box li { margin: .5rem 0; }
+
+  nav.toc {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.3rem 1.8rem;
+    margin-bottom: 2rem;
+  }
+  nav.toc a { color: var(--accent); text-decoration: none; }
+  nav.toc a:hover { text-decoration: underline; }
+  nav.toc ul { list-style: none; display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin-top: .5rem; }
+
+  footer { margin-top: 3rem; text-align: center; color: var(--muted); font-size: .85rem; }
+</style>
+</head>
+<body>
+<div class="container">
+
+<header>
+  <h1>📋 Análise Estática de Código — go-commons-libs</h1>
+  <p>Relatório completo de revisão: bugs, concorrência, segurança, gestão de recursos, qualidade de API, testes, performance, CI/CD e documentação.</p>
+  <div class="meta">
+    <span><strong>Versão:</strong> 0.1.0</span>
+    <span><strong>Módulo:</strong> github.com/katana-studio/go-commons-libs</span>
+    <span><strong>Go:</strong> 1.26.3</span>
+    <span><strong>Data:</strong> 25/07/2026</span>
+    <span><strong>Escopo:</strong> postgres, redis, sqlite, nats, clickhouse, observability, CI/CD, docs</span>
+  </div>
+</header>
+
+<nav class="toc">
+  <strong>Sumário</strong>
+  <ul>
+    <li><a href="#visao-geral">Visão Geral</a></li>
+    <li><a href="#criticos">Achados Críticos e Altos</a></li>
+    <li><a href="#postgres">Postgres</a></li>
+    <li><a href="#redis">Redis</a></li>
+    <li><a href="#sqlite">SQLite</a></li>
+    <li><a href="#nats">NATS</a></li>
+    <li><a href="#clickhouse">ClickHouse</a></li>
+    <li><a href="#observability">Observability</a></li>
+    <li><a href="#cicd">CI/CD e Dependências</a></li>
+    <li><a href="#documentacao">Documentação</a></li>
+    <li><a href="#prioridades">Plano de Ação Priorizado</a></li>
+  </ul>
+</nav>
+
+<h2 id="visao-geral">1. Visão Geral</h2>
+
+<p>O projeto está em <strong>bom estado geral</strong>: <code>go build</code>, <code>go vet</code> e <code>gofmt</code> passam limpos, os testes usam <code>-race</code> e <code>goleak</code>, o tratamento de erros com <code>%w</code> é consistente, e o padrão arquitetural <code>New(ctx, cfg, obs)</code> é uniforme entre os conectores. Os pontos de atenção concentram-se em: um <strong>stub crítico no ClickHouse</strong>, <strong>benchmarks que nunca executam</strong> (todos os módulos), <strong>lacunas de segurança</strong> (ClickHouse sem auth/TLS), e <strong>gaps de CI</strong> (sem cobertura, sem security scan).</p>
+
+<div class="cards">
+  <div class="card crit"><div class="num">2</div><div class="lbl">Críticos</div></div>
+  <div class="card alto"><div class="num">10</div><div class="lbl">Altos</div></div>
+  <div class="card medio"><div class="num">~30</div><div class="lbl">Médios</div></div>
+  <div class="card baixo"><div class="num">~25</div><div class="lbl">Baixos</div></div>
+  <div class="card ok"><div class="num">✔</div><div class="lbl">Vet/Fmt limpos</div></div>
+</div>
+
+<div class="summary-box">
+  <h3 style="margin-top:0">Resumo Executivo — Top 10</h3>
+  <ol>
+    <li>🔴 <strong>ClickHouse <code>Flush</code> descarta dados silenciosamente</strong> — o INSERT nunca é executado (<code>clickhouse.go:147-149</code>).</li>
+    <li>🔴 <strong>Benchmark do Postgres vaza <code>*sql.Rows</code> e trava o pool</strong> (<code>postgres/bench_test.go:34-37</code>).</li>
+    <li>🟠 <strong>Retry do NATS <code>Publish</code> gera novo Msg-ID a cada tentativa</strong> — quebra a deduplicação do JetStream (<code>nats.go:211-215</code>).</li>
+    <li>🟠 <strong>ClickHouse sem autenticação nem TLS</strong> — inconsistência grave vs. NATS/Redis (<code>clickhouse.go:74-77</code>).</li>
+    <li>🟠 <strong>SQLite <code>:memory:</code> + pool multi-conexão = bancos distintos por conexão</strong> (<code>sqlite.go:14</code>).</li>
+    <li>🟠 <strong>Redis <code>GetOrSet</code> vulnerável a cache stampede</strong> — sem singleflight/SET NX (<code>redis.go:75-102</code>).</li>
+    <li>🟠 <strong>Benchmarks de todos os módulos sempre dão skip</strong> — apontam para servidores inexistentes.</li>
+    <li>🟠 <strong>Adaptador de observability sem <code>Shutdown</code></strong> — telemetria do fim do processo é perdida.</li>
+    <li>🟠 <strong>README com exemplo que não compila + LICENSE ausente</strong>.</li>
+    <li>🟠 <strong>CI sem cobertura, govulncheck e lint real</strong> (só gofmt+vet).</li>
+  </ol>
+</div>
+
+<h2 id="criticos">2. Achados Críticos e Altos (consolidado)</h2>
+
+<div class="finding crit">
+  <h4><span class="badge crit">Crítico</span> ClickHouse Flush não persiste nada — perda silenciosa de dados <span class="loc">clickhouse/clickhouse.go:147-149</span></h4>
+<pre><code>// Note: actual INSERT implementation depends on schema.
+// For the generic connector, we emit metrics and skip if no table exists.
+_ = batch</code></pre>
+  <p>O INSERT nunca é executado. Todo evento passado a <code>RecordEvent</code> é <strong>perdido sem erro</strong> — inclusive no <code>Shutdown</code>, que aparenta fazer flush final. Spans e métricas reportam sucesso falso. Um consumidor da API não tem como detectar a perda. É um placeholder que viola o contrato da interface <code>AnalyticsStore</code>.</p>
+  <p><strong>Recomendação:</strong> implementar o INSERT (ex.: tabela genérica configurável via <code>Config.Table</code>) ou, enquanto stub, retornar erro explícito <code>ErrNotImplemented</code> para não enganar o consumidor.</p>
+</div>
+
+<div class="finding crit">
+  <h4><span class="badge crit">Crítico</span> BenchmarkQueryContext vaza *sql.Rows e trava o pool <span class="loc">postgres/bench_test.go:34-37</span></h4>
+<pre><code>for i := 0; i &lt; b.N; i++ {
+    _, _ = db.QueryContext(ctx, "SELECT 1")
+}</code></pre>
+  <p><code>QueryContext</code> retém uma conexão do pool até <code>rows.Close()</code> — que nunca é chamado. Após <code>MaxOpenConns</code> (25) iterações o pool esgota e o benchmark <strong>bloqueia indefinidamente</strong> (aparenta deadlock).</p>
+</div>
+
+<div class="finding alto">
+  <h4><span class="badge alto">Alto</span> Retry de Publish gera novo Msg-ID a cada tentativa — dedup quebrado <span class="loc">nats/nats.go:211-215</span></h4>
+<pre><code>return c.publish(ctx, "nats.Publish", subject, func() (*n.PubAck, error) {
+    return c.js.Publish(subject, payload, n.MsgId(nuid.Next()))
+})</code></pre>
+  <p><code>nuid.Next()</code> é avaliado <strong>dentro do closure</strong>, ou seja, a cada retry. Se o publish original foi aceito pelo servidor mas o ack se perdeu (timeout → transient), o retry usa ID diferente → <strong>mensagem duplicada no stream</strong>, anulando a deduplicação por Msg-Id do JetStream. O ID deveria ser gerado uma vez, fora do closure. <code>PublishMsg</code> (linhas 219-226) faz o correto — comportamento inconsistente.</p>
+</div>
+
+<div class="finding alto">
+  <h4><span class="badge alto">Alto</span> ClickHouse sem autenticação nem TLS <span class="loc">clickhouse/clickhouse.go:74-77</span></h4>
+  <p><code>Config</code> não expõe <code>Username</code>, <code>Password</code>, <code>TLS</code>/<code>Secure</code> nem <code>DialTimeout</code>. A conexão default é <strong>plaintext sem credenciais</strong>. Contrasta com <code>nats.Config</code>, que tem User/Password/Token/NKey/Creds/TLSConfig — inconsistência grave de postura de segurança entre módulos.</p>
+</div>
+
+<div class="finding alto">
+  <h4><span class="badge alto">Alto</span> SQLite :memory: + pool de conexões = bancos distintos por conexão <span class="loc">sqlite/sqlite.go:14-15</span></h4>
+  <p>Com <code>database/sql</code>, cada conexão nova do pool abre um banco em memória <strong>independente</strong>. Sob concorrência (ou reconexão), queries caem em bancos diferentes → <code>no such table</code> intermitente. Correções: <code>db.SetMaxOpenConns(1)</code> ou DSN compartilhado <code>file:&lt;nome&gt;?mode=memory&amp;cache=shared</code>. O comentário "Each call creates a distinct database" está errado: cada <em>conexão</em> cria um banco distinto.</p>
+</div>
+
+<div class="finding alto">
+  <h4><span class="badge alto">Alto</span> GetOrSet vulnerável a cache stampede (thundering herd) <span class="loc">redis/redis.go:75-102</span></h4>
+  <p>Em um miss, N goroutines concorrentes executam <code>factory()</code> simultaneamente e todas fazem <code>SET</code> (last-write-wins). Não há <code>singleflight</code>, <code>SET NX</code> nem lock distribuído. Para um helper de cache, esse é o cenário clássico que deveria ser mitigado — ou pelo menos documentado explicitamente.</p>
+</div>
+
+<div class="finding alto">
+  <h4><span class="badge alto">Alto</span> Benchmarks efetivamente mortos em todos os módulos</h4>
+  <p>Postgres (<code>bench_test.go:12,27</code>) usa DSN <code>postgres://localhost:1/nonexistent</code>; Redis usa <code>localhost:1</code>; NATS e ClickHouse idem. Resultado: <code>New</code> sempre falha → <code>b.Skip</code> garantido. <strong>Os benchmarks não medem nada em nenhum ambiente</strong>, incluindo CI. Além disso, <code>clickhouse/bench_test.go:35-42</code> mede <code>Flush</code> com batch vazio (enganoso). Sugestão: testcontainers ou endereços via variáveis de ambiente.</p>
+</div>
+
+<div class="finding alto">
+  <h4><span class="badge alto">Alto</span> Adaptador goobservability sem Shutdown — telemetria perdida no fim do processo <span class="loc">observability/adapters/goobservability/adapter.go</span></h4>
+  <p>Tracer/meter providers nunca são flushed: spans e métricas do fim do processo são perdidos. Está documentado como limitação, mas continua sendo o maior gap do adaptador. O correto seria <code>New</code> retornar também uma função <code>Shutdown(ctx) error</code>.</p>
+</div>
+
+<div class="finding alto">
+  <h4><span class="badge alto">Alto</span> ClickHouse sem testes de integração e sem teste de buffer/flush <span class="loc">clickhouse/clickhouse_test.go</span></h4>
+  <p>Não existe equivalente ao <code>nats_integration_test.go</code> com testcontainers. Nada testa acúmulo no buffer, trigger por <code>BatchSize</code>, flush periódico do ticker nem conteúdo do batch — por isso o bug crítico do <code>_ = batch</code> passa despercebido.</p>
+</div>
+
+<div class="finding alto">
+  <h4><span class="badge alto">Alto</span> README com exemplo que não compila + LICENSE ausente <span class="loc">README.md:146</span></h4>
+  <p>O exemplo <code>obs := goobservability.New(...)</code> ignora o <code>error</code> retornado desde a breaking change documentada nas próprias RELEASE_NOTES — não compila como escrito. E o README declara licença MIT, mas <strong>não existe arquivo LICENSE</strong> na raiz (sem ele, legalmente não há licença).</p>
+</div>
+
+<div class="finding alto">
+  <h4><span class="badge alto">Alto</span> CI sem cobertura e sem security scan <span class="loc">.github/workflows/ci.yml</span></h4>
+  <p>Não há job de cobertura (<code>-coverprofile</code>, Codecov), nem <code>govulncheck</code>/<code>gosec</code>, nem Dependabot/Renovate. RELEASE_NOTES citam "91.5%" de cobertura, mas nada no CI mede ou enforce esse número.</p>
+</div>
+
+<h2 id="postgres">3. Módulo Postgres</h2>
+<p><strong>Avaliação geral:</strong> o código de produção é bom — <code>WithSessionVars</code> está correto contra SQL injection (regex de validação de GUC + valores sempre parametrizados) e contra vazamento de variáveis no pool (<code>set_config(..., true)</code> transaction-local). Os problemas mais graves estão nos benchmarks e em testes fracos.</p>
+
+<h3>🐛 Bugs e Concorrência</h3>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Gate de telemetria inconsistente entre Tracer e Meter <span class="loc">postgres.go:92-94</span></h4>
+<pre><code>if db.obs.Tracer == nil {
+    return ctx, func(context.Context, error) {}
+}</code></pre>
+  <p>Se o caller montar <code>Observability</code> por struct literal com <code>Tracer: nil</code> mas <code>Meter</code> configurado, <strong>nenhuma métrica é registrada</strong> — o early-return descarta o Meter. O check deveria ser independente por sinal.</p>
+</div>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Instrumentação parcial e "vazamento" via embedding <span class="loc">postgres.go:40-41</span></h4>
+  <p><code>DB</code> embute <code>*sqlx.DB</code> e sobrescreve apenas <code>ExecContext</code>/<code>QueryContext</code>. Todos os demais métodos usados em produção — <code>GetContext</code>, <code>SelectContext</code>, <code>QueryxContext</code>, <code>NamedExecContext</code>, <code>BeginTxx</code>, <code>Preparex</code> — passam <strong>sem spans/métricas</strong>. O <code>*sqlx.Tx</code> entregue ao <code>fn</code> de <code>WithSessionVars</code> também não tem telemetria. Ou seja: a telemetria prometida cobre uma fração das operações.</p>
+</div>
+<div class="finding baixo">
+  <h4><span class="badge baixo">Baixo</span> fn pode comprometer o ciclo de vida da tx <span class="loc">session.go:64</span></h4>
+  <p><code>fn(tx *sqlx.Tx)</code> recebe a transação crua: nada impede <code>tx.Commit()</code>/<code>Rollback()</code> dentro de <code>fn</code>, gerando <code>sql.ErrTxDone</code> confuso no commit final. Vale documentar a restrição ou aceitar uma interface restrita.</p>
+</div>
+<div class="finding ok">
+  <h4><span class="badge ok">Positivo</span> Concorrência e transações bem tratadas</h4>
+  <p>Sem data races aparentes (<code>obs</code> imutável após <code>New</code>); recover/re-panic com rollback em <code>session.go:41-49</code> está correto; <code>set_config($1,$2,true)</code> é transaction-local e o teste <code>NoPoolLeak</code> confirma que não vaza para o pool.</p>
+</div>
+
+<h3>🔒 Segurança</h3>
+<div class="finding ok">
+  <h4><span class="badge ok">Positivo</span> SQL injection em WithSessionVars bem mitigado <span class="loc">session.go:15,33,59</span></h4>
+  <p>Regex <code>^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$</code> para nomes GUC + valores sempre como parâmetro. Validação ocorre <strong>antes</strong> de abrir a transação, e os testes cobrem payloads de injeção (<code>"; DROP TABLE"</code>, <code>'--</code> etc.).</p>
+</div>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Query completa como atributo de span <span class="loc">postgres.go:99</span></h4>
+  <p><code>observability.String("db.statement", query)</code> envia o SQL integral (que pode conter literais com PII/segredos se o caller não parametrizar) para o backend de tracing, além de criar cardinalidade alta. Recomendável truncar, sanitizar literais ou tornar opt-in.</p>
+</div>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Sem enforcement ou aviso de TLS <span class="loc">postgres.go:49</span></h4>
+  <p>A lib aceita qualquer DSN, inclusive <code>sslmode=disable</code>, sem warning. Para uma lib "commons", um aviso ou helper <code>Config{RequireTLS: true}</code> seria desejável.</p>
+</div>
+<div class="finding baixo">
+  <h4><span class="badge baixo">Baixo</span> Credencial em log de teste <span class="loc">session_integration_test.go:70</span></h4>
+  <p><code>t.Fatalf("unexpected DSN format: %s", dsn)</code> loga o DSN <strong>com senha</strong>. Só em teste, mas é padrão a evitar.</p>
+</div>
+
+<h3>♻️ Recursos e API</h3>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Sem SetConnMaxIdleTime <span class="loc">postgres.go:54-56</span></h4>
+  <p>Configura <code>MaxOpenConns</code>, <code>MaxIdleConns</code>, <code>ConnMaxLifetime</code>, mas não <code>ConnMaxIdleTime</code>; conexões idle nunca expiram por tempo.</p>
+</div>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> QueryContext retorna *sql.Rows, não *sqlx.Rows <span class="loc">postgres.go:82</span></h4>
+  <p>Perde <code>StructScan</code>/<code>SliceScan</code> do sqlx e cria assimetria com o <code>QueryxContext</code> embutido (não instrumentado). Restringe a utilidade do método instrumentado.</p>
+</div>
+<div class="finding baixo">
+  <h4><span class="badge baixo">Baixo</span> Contratos implícitos não documentados</h4>
+  <ul>
+    <li><code>QueryContext</code>: doc não lembra que o caller deve fechar rows (o próprio benchmark erra isso).</li>
+    <li><code>finish(ctx, err)</code>: contrato implícito de "chamar exatamente uma vez" — chamada dupla causaria double <code>span.End()</code>.</li>
+    <li><code>HealthCheck</code> é um alias de <code>PingContext</code> sem timeout default defensivo.</li>
+    <li><code>Config</code> sem validação de DSN vazio e sem timeout de conexão.</li>
+  </ul>
+</div>
+
+<h3>🧪 Testes</h3>
+<div class="finding alto">
+  <h4><span class="badge alto">Alto</span> TestHealthCheck_NoConnection nunca falha <span class="loc">postgres_test.go:43-56</span></h4>
+  <p>Se o HealthCheck falhar (o esperado), apenas <code>t.Log</code> — <strong>o teste nunca falha</strong>, é ruído de cobertura.</p>
+</div>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Outros pontos fracos de teste</h4>
+  <ul>
+    <li><code>TestDB_Close</code> (<code>postgres_test.go:58-68</code>): se <code>New</code> falhar, <code>return</code> silencioso — teste passa sem testar nada.</li>
+    <li><strong>Sem teste unitário de <code>startSpan</code></strong> com Tracer/Meter fake — a telemetria (core do wrapper) só é exercida com no-op; o bug do gate Tracer/Meter passaria despercebido.</li>
+    <li>Sem teste de cancelamento de contexto em <code>WithSessionVars</code> nem de concorrência multi-tenant com <code>-race</code>.</li>
+    <li>Testes de integração sem build tag — rodam em todo <code>go test ./...</code> (mitigado por <code>SkipIfProviderIsNotHealthy</code>).</li>
+  </ul>
+</div>
+<div class="finding ok">
+  <h4><span class="badge ok">Positivo</span> Integração com testcontainers de alta qualidade</h4>
+  <p>Cobrem RLS de ponta a ponta, rollback em erro, rollback+pânico re-lançado e não-vazamento no pool. <code>TestMain</code> com goleak e assert compile-time de tipos (<code>session_test.go:13-16</code>) são elegantes.</p>
+</div>
+
+<h2 id="redis">4. Módulo Redis</h2>
+
+<h3>🐛 Bugs e Concorrência</h3>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> factory não recebe context.Context <span class="loc">redis.go:75,90</span></h4>
+  <p>A factory não é cancelável nem herda o span/trace. Assinatura ideal: <code>func(ctx context.Context) (string, error)</code>.</p>
+</div>
+<div class="finding baixo">
+  <h4><span class="badge baixo">Baixo</span> Métrica de duração do miss inclui o tempo da factory <span class="loc">redis.go:100</span></h4>
+  <p><code>cache_operation_duration_ms</code> com <code>status=miss</code> mede get+factory+set, distorcendo a latência da operação de cache.</p>
+</div>
+
+<h3>🔒 Segurança e Configuração</h3>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Sem suporte a Username (ACL do Redis 6+) <span class="loc">redis.go:15-26</span></h4>
+  <p><code>Config</code> só expõe <code>Password</code>; servidores com ACL (<code>AUTH user pass</code>) não são suportados, embora o go-redis suporte.</p>
+</div>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Config não expõe pool/timeouts <span class="loc">redis.go:15-26</span></h4>
+  <p>Sem <code>PoolSize</code>, <code>MinIdleConns</code>, <code>DialTimeout</code>, <code>ReadTimeout</code>, <code>WriteTimeout</code>. Em produção, os defaults do go-redis podem ser inadequados e o usuário não tem como ajustar sem contornar o wrapper.</p>
+</div>
+<div class="finding ok">
+  <h4><span class="badge ok">Positivo</span> Sem credenciais hardcoded; TLS opt-in via *tls.Config injetado; New fecha o client quando o ping falha (sem leak).</h4>
+</div>
+
+<h3>🔧 Qualidade da API</h3>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Tratamento de erro inconsistente em Publish <span class="loc">redis.go:135</span></h4>
+  <p><code>GetOrSet</code> e <code>Incr</code> usam <code>fmt.Errorf("...: %w")</code>, mas <code>Publish</code> retorna o erro cru (<code>return err</code>). Quebra <code>errors.Is/As</code> contextual e a consistência do pacote.</p>
+</div>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> MaxRetries &lt;= 0 → 3 impede desabilitar retries <span class="loc">redis.go:32-34</span></h4>
+  <p>No go-redis, <code>-1</code> desabilita retries; aqui <code>-1</code> é convertido para 3, removendo uma opção legítima do usuário.</p>
+</div>
+<div class="finding baixo">
+  <h4><span class="badge baixo">Baixo</span> Inconsistências menores</h4>
+  <ul>
+    <li><code>HealthCheck</code> é o único método sem telemetria (<code>redis.go:70-72</code>).</li>
+    <li><code>error.type</code> via <code>fmt.Sprintf("%T", err)</code> (<code>redis.go:161</code>) produz tipos concretos internos em vez de categorias estáveis; melhor classificar com <code>errors.As</code>.</li>
+    <li><code>Close()</code> explícito redundante (embedding já promoveria o método).</li>
+    <li>Embedding expõe toda a API do go-redis sem telemetria — trade-off de design a documentar.</li>
+    <li>Cache stampede no miss: 2 round-trips (GET+SET); um <code>SET NX EX</code> ou Lua reduziria para 1 com atomicidade.</li>
+  </ul>
+</div>
+
+<h3>🧪 Testes</h3>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Cobertura de telemetria inexistente e sem teste de concorrência</h4>
+  <p>Nenhum teste verifica spans, atributos, métricas (<code>hit</code>/<code>miss</code>/<code>error</code>) ou <code>recordError</code>. Também não há teste de concorrência para <code>GetOrSet</code> — o cenário de stampede (achado alto) não é exercitado.</p>
+</div>
+<div class="finding ok">
+  <h4><span class="badge ok">Positivo</span> goleak.VerifyTestMain, testes de fail-fast e contexto cancelado, hit/miss e erro de factory cobertos na integração, uso correto de t.Cleanup.</h4>
+</div>
+
+<h2 id="sqlite">5. Módulo SQLite</h2>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Dependência CGO em dependência direta do módulo <span class="loc">go.mod</span></h4>
+  <p>Embora o pacote seja declarado "test-only", qualquer consumidor do módulo herda <code>mattn/go-sqlite3</code> (CGO) no grafo de build. Alternativas: mover para <code>internal/</code>, usar <code>modernc.org/sqlite</code> (puro Go) ou isolar em módulo separado. A proibição "must not be imported by production code" existe só por comentário — <code>internal/sqlite</code> aplicaria a restrição via compilador.</p>
+</div>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Cobertura de testes mínima <span class="loc">sqlite_test.go</span></h4>
+  <p>Testa apenas o caminho feliz sequencial. Faltam: (a) isolamento entre duas instâncias <code>NewInMemory</code>; (b) teste com queries concorrentes — que exporia o bug alto do pool multi-conexão; (c) <code>db.Close()</code> verificado.</p>
+</div>
+<div class="finding baixo">
+  <h4><span class="badge baixo">Baixo</span> Ping sem contexto <span class="loc">sqlite.go:19</span></h4>
+  <p>Preferir <code>db.PingContext(ctx)</code> e aceitar <code>ctx</code> na assinatura, alinhando com <code>redis.New(ctx, ...)</code>.</p>
+</div>
+<div class="finding ok">
+  <h4><span class="badge ok">Positivo</span> Erros com wrap (%w) e fechamento do db quando o ping falha — correto.</h4>
+</div>
+
+<h2 id="nats">6. Módulo NATS</h2>
+<p><strong>Avaliação geral:</strong> o módulo mais maduro do repositório — bons testes unitários e de integração (retry, backoff, sentinels, opções conflitantes, pub/sub real, durable, drain, unicidade de IDs). Os achados concentram-se em edge cases de retry/corrida.</p>
+
+<h3>🐛 Bugs e Concorrência</h3>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> TOCTOU em EnsureStream (corrida entre clientes) <span class="loc">nats.go:357-368</span></h4>
+  <p>Se dois processos chamarem <code>EnsureStream</code> simultaneamente, ambos veem <code>ErrStreamNotFound</code> e um deles falha em <code>AddStream</code> com "stream name already in use". Deveria tratar <code>ErrStreamNameAlreadyInUse</code> como sucesso.</p>
+</div>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Overflow no backoff com MaxRetries alto <span class="loc">nats.go:276-282</span></h4>
+<pre><code>d := base &lt;&lt; attempt
+if d &lt;= 0 { return 0 }</code></pre>
+  <p><code>MaxRetries</code> é configurável sem teto. Com <code>attempt</code> grande, o shift estoura (<code>d &lt;= 0</code>) e a função retorna <strong>0</strong> → loop de retry sem espera, martelando o servidor. Deveria haver cap (<code>maxBackoff</code> ou clamp de <code>attempt</code>).</p>
+</div>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> TOCTOU entre check de closed e uso do recurso <span class="loc">nats.go:229,301,339</span></h4>
+  <p><code>c.closed.Load()</code> seguido de uso de <code>c.js</code> — <code>Shutdown</code> pode ocorrer entre o check e o uso. O erro resultante é razoável, mas o check dá falsa sensação de proteção.</p>
+</div>
+<div class="finding baixo">
+  <h4><span class="badge baixo">Baixo</span> Pontos menores</h4>
+  <ul>
+    <li>Goroutine de <code>Drain</code>/<code>Shutdown</code> pode vazar se <code>nc.Drain()</code> bloquear indefinidamente; erro de <code>nc.Drain()</code> descartado (<code>nats.go:388-395, 412-415</code>).</li>
+    <li><code>PublishMsg</code> muta a mensagem do caller (<code>msg.Header.Set</code>) — data race se o caller reutilizar a mensagem em outra goroutine; documentar ou clonar o header.</li>
+    <li><code>EnsureStream</code> ignora <code>ctx</code> nas chamadas <code>StreamInfo</code>/<code>AddStream</code> (sem <code>n.Context(ctx)</code>).</li>
+    <li>Backoff com jitter em <code>[0, d)</code> pode retornar espera ~0; <code>[d/2, d)</code> evitaria rajadas.</li>
+    <li><code>errors.Join(err, ctx.Err())</code> (<code>nats.go:269</code>): <code>errors.Is(err, n.ErrTimeout)</code> continua verdadeiro no retorno — pode confundir callers; documentar ordem de checagem.</li>
+  </ul>
+</div>
+
+<h3>🔒 Segurança e API</h3>
+<div class="finding ok">
+  <h4><span class="badge ok">Positivo</span> Config de segurança mais completa do repo: User/Password/Token/NKey/Creds/TLSConfig. Sem credenciais hardcoded.</h4>
+</div>
+<div class="finding baixo">
+  <h4><span class="badge baixo">Baixo</span> Inconsistências de API</h4>
+  <ul>
+    <li>Default <code>nats://localhost:4222</code> plaintext — doc não adverte sobre produção.</li>
+    <li><code>HealthCheck</code> ignora ctx (<code>nats.go:373</code>); o do ClickHouse usa ctx — semânticas diferentes.</li>
+    <li><code>Subscribe</code> retorna <code>*n.Subscription</code> cru — vaza a dependência nats.go para consumidores.</li>
+    <li><code>MaxRetries &lt;= 0 → 3</code>: impossível desligar retries.</li>
+    <li><code>Publish</code> síncrono com round-trip por mensagem; expor <code>PublishAsync</code> seria grande ganho de throughput.</li>
+  </ul>
+</div>
+
+<h3>🧪 Testes</h3>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> TestHealthCheck_NotConnected nunca falha <span class="loc">nats_test.go:55-68</span></h4>
+  <p>Se conectar, apenas <code>t.Logf</code> no erro — o nome promete o oposto do que testa.</p>
+</div>
+<div class="finding baixo">
+  <h4><span class="badge baixo">Baixo</span> Helper fmt_wrap com nome enganoso <span class="loc">options_test.go:29</span></h4>
+  <p>Usa <code>errors.Join</code>, não <code>fmt.Errorf("%w")</code> — comportamento de <code>errors.Is</code> difere (join é multi-erro). Funciona, mas o nome induz erro.</p>
+</div>
+
+<h2 id="clickhouse">7. Módulo ClickHouse</h2>
+<p><strong>Avaliação geral:</strong> o módulo mais problemático — além do stub crítico no Flush, tem a config de segurança mais fraca do repo e a menor cobertura de testes.</p>
+
+<h3>🐛 Bugs e Concorrência</h3>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> TOCTOU em RecordEvent vs Shutdown <span class="loc">clickhouse.go:104-116</span></h4>
+  <p><code>RecordEvent</code> checa <code>s.closed.Load()</code> e depois faz append no buffer. <code>Shutdown</code> pode ocorrer no meio → evento adicionado <strong>após o flush final</strong> e perdido silenciosamente.</p>
+</div>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> backgroundFlush usa context.Background() sem timeout <span class="loc">clickhouse.go:205</span></h4>
+  <p>Quando o INSERT for implementado, um Flush de rede travado bloqueia a goroutine; <code>Shutdown</code> (<code>s.wg.Wait()</code>) ficará preso e a goroutine vaza. Deveria derivar ctx com timeout. Erros de flush em background também são descartados (<code>_ = s.Flush(...)</code>) — considere callback <code>OnFlushError</code>.</p>
+</div>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Contenção de mutex no caminho quente <span class="loc">clickhouse.go:113-116</span></h4>
+  <p>Todo <code>RecordEvent</code> serializa no <code>s.mu</code>; o <code>atomicBool</code> com RWMutex adiciona outro lock por evento. Para alta vazão: batch por produtor ou channel + <code>atomic.Bool</code>.</p>
+</div>
+
+<h3>🔧 Qualidade da API</h3>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Erro de "closed" não é sentinel <span class="loc">clickhouse.go:105</span></h4>
+  <p><code>fmt.Errorf("clickhouse store is closed")</code> impossibilita <code>errors.Is</code>. O pacote nats exporta <code>ErrClosed</code>/<code>ErrNotConnected</code> — inconsistência. Deveria existir <code>clickhouse.ErrClosed</code>.</p>
+</div>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> atomicBool caseiro e noopSpan duplicado <span class="loc">clickhouse.go:219-240</span></h4>
+  <p>Reimplementa <code>atomic.Bool</code> com RWMutex (o nats usa <code>sync/atomic</code>) e duplica <code>observability.NoopSpan</code> localmente. <strong>RELEASE_NOTES.md:39 afirma que o atomicBool foi substituído — não foi.</strong> Release notes imprecisas; limpeza incompleta.</p>
+</div>
+<div class="finding baixo">
+  <h4><span class="badge baixo">Baixo</span> Pontos menores</h4>
+  <ul>
+    <li>Campo <code>close sync.Once</code> (<code>clickhouse.go:66</code>) sombreia o builtin <code>close</code> — renomear para <code>shutdownOnce</code>.</li>
+    <li><code>HealthCheck</code> (<code>clickhouse.go:197</code>) faz nil-deref panic em <code>Store</code> zero-value; nats protege.</li>
+    <li><code>Flush</code> copia o slice inteiro sob lock — trocar o ponteiro do slice evita a cópia O(n).</li>
+    <li>Interface <code>AnalyticsStore</code> definida no pacote produtor — Go idiomático prefere interfaces no consumidor.</li>
+  </ul>
+</div>
+<div class="finding ok">
+  <h4><span class="badge ok">Positivo</span> New fecha a conn se Ping falhar; Shutdown idempotente via sync.Once para ticker/goroutine corretamente.</h4>
+</div>
+
+<h2 id="observability">8. Módulo Observability</h2>
+
+<h3>🐛 Bugs</h3>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> adapterLogger sem guarda de nil → panic <span class="loc">adapters/goobservability/adapter.go:98</span></h4>
+  <p><code>adapterLogger{log: o.Logger()}</code>: se <code>o.Logger()</code> retornar nil, qualquer <code>Info/Error/...</code> causa <strong>panic de nil pointer</strong>. Não há guarda como existe para tracer/meter (linhas 80-95).</p>
+</div>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> RecordError não marca o span como erro <span class="loc">adapter.go:160-163</span></h4>
+  <p>Registra apenas o evento <code>exception</code>, mas <strong>não define <code>span.SetStatus(codes.Error, ...)</code></strong>. Backends OTel não marcarão o span como erro — inconsistente com a semântica esperada.</p>
+</div>
+<div class="finding baixo">
+  <h4><span class="badge baixo">Baixo</span> Pontos menores</h4>
+  <ul>
+    <li>Race benigna em <code>getCounter</code>/<code>getHistogram</code>: instrumentos duplicados descartados via <code>LoadOrStore</code> (órfãos no SDK).</li>
+    <li>Caches <code>sync.Map</code> de instrumentos crescem sem limite com nomes dinâmicos de métricas (documentado, não mitigado).</li>
+    <li><code>RecordDuration</code> registra <code>duration.Milliseconds()</code> sem <code>WithUnit("ms")</code> e trunca sub-milissegundos para 0.</li>
+    <li>Ctx enriquecido pelo span é descartado pelos métodos públicos dos módulos — impede propagação de trace para o caller.</li>
+  </ul>
+</div>
+
+<h3>🔧 Qualidade da API</h3>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Logger nunca é usado pelos módulos</h4>
+  <p>Grep confirma <strong>zero ocorrências</strong> de <code>obs.Logger</code> em postgres, redis, nats, clickhouse e sqlite. A interface existe (e o adaptador a implementa), mas nenhum consumidor interno a usa: ou os módulos deveriam logar eventos relevantes, ou o campo é peso morto na API.</p>
+</div>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Inconsistência de lifecycle entre módulos</h4>
+  <p><code>postgres.Close()</code> / <code>redis.Close()</code> (sem ctx) vs <code>nats.Drain+Shutdown</code> / <code>clickhouse.Shutdown(ctx)</code>. Padronizar o contrato de encerramento facilitaria o uso uniforme.</p>
+</div>
+<div class="finding baixo">
+  <h4><span class="badge baixo">Baixo</span> Struct Observability com campos exportados <span class="loc">observability.go:70-74</span></h4>
+  <p>Literal de struct com campo nil causa panic nos consumidores (que só guardam <code>Tracer</code>/<code>Meter</code>, nunca <code>Logger</code>). O comentário "direct struct literals are discouraged" não é enforceable — campos não-exportados + getters seriam mais seguros.</p>
+</div>
+
+<h3>🧪 Testes</h3>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Gaps de teste no adaptador</h4>
+  <ul>
+    <li>Faltam testes de concorrência para <code>getCounter</code>/<code>getHistogram</code> sob <code>-race</code> e teste do path de erro de criação de instrumento.</li>
+    <li><code>TestToOTelAttributes_UnknownType</code> (<code>adapter_test.go:204-217</code>) é confuso: o caso "custom type" nunca é exercitado de fato — falsa sensação de cobertura do fallback <code>default:</code>.</li>
+    <li>Nenhum teste valida que métricas realmente chegam ao SDK (usa <code>NewMeterProvider()</code> sem reader — só verifica "não panic"). Tracer, por contraste, é bem validado via <code>tracetest.InMemoryExporter</code>.</li>
+  </ul>
+</div>
+<div class="finding ok">
+  <h4><span class="badge ok">Positivo</span> Padrão New(ctx, cfg, obs) consistente entre os 4 conectores; exemplos em examples/ compilam e usam as APIs corretamente; adaptador com boa cobertura declarada (91.5%).</h4>
+</div>
+
+<h2 id="cicd">9. CI/CD e Dependências</h2>
+
+<h3>⚙️ CI (.github/workflows/ci.yml)</h3>
+<div class="finding ok">
+  <h4><span class="badge ok">O que já cobre</span></h4>
+  <p>gofmt, <code>go vet</code>, build, testes unitários com <code>-race</code> (observability + sqlite) e testes de integração com <code>-race</code> contra serviços reais (postgres 16, redis 7, nats 2, clickhouse 24).</p>
+</div>
+<table>
+  <thead><tr><th>Severidade</th><th>Gap</th><th>Detalhe</th></tr></thead>
+  <tbody>
+    <tr><td><span class="badge alto">Alto</span></td><td>Sem cobertura</td><td>Sem <code>-coverprofile</code> nem Codecov/Coveralls; RELEASE_NOTES citam 91.5% mas nada mede/enforça.</td></tr>
+    <tr><td><span class="badge alto">Alto</span></td><td>Sem security scan</td><td>Sem <code>govulncheck</code>/<code>gosec</code>; sem Dependabot/Renovate.</td></tr>
+    <tr><td><span class="badge medio">Médio</span></td><td>Lint limitado</td><td>Só gofmt+vet; <code>golangci-lint</code>/<code>staticcheck</code> pegariam ex. o <code>_ = batch</code>.</td></tr>
+    <tr><td><span class="badge medio">Médio</span></td><td>Sem go mod tidy check</td><td>Nenhuma verificação de <code>go mod tidy</code> limpo; sem matriz de versões Go/OS.</td></tr>
+    <tr><td><span class="badge medio">Médio</span></td><td>Actions pinadas por major</td><td><code>@v4</code>/<code>@v5</code> em vez de SHA (supply chain).</td></tr>
+    <tr><td><span class="badge baixo">Baixo</span></td><td>NATS sem health check</td><td><code>ci.yml:64-67</code> — único serviço sem health check.</td></tr>
+    <tr><td><span class="badge baixo">Baixo</span></td><td>Job redundante</td><td>"Check goroutine leaks" reexecuta os mesmos testes sem diferença de flags.</td></tr>
+    <tr><td><span class="badge baixo">Baixo</span></td><td>Sem release workflow</td><td>Não há workflow de release/tag; não existe git tag apesar de <code>VERSION=0.1.0</code>.</td></tr>
+  </tbody>
+</table>
+
+<h3>📦 Dependências (go.mod)</h3>
+<div class="finding medio">
+  <h4><span class="badge medio">Médio</span> Dependências test-only como requires diretos</h4>
+  <p><code>testcontainers-go</code> (3 módulos), <code>goleak</code> e <code>mattn/go-sqlite3</code> (CGO, via helper "test-only") incham o grafo de módulos de todos os consumidores. Go não tem test-scoped deps, mas o sqlite poderia virar módulo separado ou <code>internal/</code>.</p>
+</div>
+<div class="finding baixo">
+  <h4><span class="badge baixo">Baixo</span> Pontos menores</h4>
+  <ul>
+    <li><code>go 1.26.3</code> com patch version força toolchain exata mínima; <code>go 1.26</code> seria mais permissivo.</li>
+    <li>Updates menores disponíveis: <code>go-sqlite3 v1.14.45→v1.14.48</code>, <code>go-redis v9.20.0→v9.21.0</code>, <code>nkeys v0.4.15→v0.4.16</code>. Demais deps (OTel 1.44, pgx 5.10, nats.go 1.52) atualizadas.</li>
+    <li>Remote do git tem typo: <code>katana-stuidio</code> vs <code>katana-studio</code> no module path — funciona, mas vale corrigir.</li>
+  </ul>
+</div>
+
+<h2 id="documentacao">10. Documentação</h2>
+<table>
+  <thead><tr><th>Severidade</th><th>Achado</th></tr></thead>
+  <tbody>
+    <tr><td><span class="badge alto">Alto</span></td><td><strong>README.md:146 errado</strong> — <code>obs := goobservability.New(...)</code> ignora o <code>error</code> retornado desde a breaking change (documentada nas próprias RELEASE_NOTES). O exemplo não compila.</td></tr>
+    <tr><td><span class="badge alto">Alto</span></td><td><strong>LICENSE ausente</strong> — README declara MIT mas o arquivo não existe na raiz.</td></tr>
+    <tr><td><span class="badge medio">Médio</span></td><td><strong>RELEASE_NOTES imprecisas</strong> — afirmam "custom atomicBool replaced by sync/atomic.Bool", mas <code>clickhouse.go:228-240</code> ainda contém o atomicBool com RWMutex e o noopSpan privado.</td></tr>
+    <tr><td><span class="badge medio">Médio</span></td><td>Sem <code>CONTRIBUTING.md</code>, <code>SECURITY.md</code> (política de reporte de vulnerabilidades) nem <code>CHANGELOG.md</code> separado.</td></tr>
+    <tr><td><span class="badge medio">Médio</span></td><td>README não documenta as limitações conhecidas do adaptador (sem Shutdown, cache não-limitado, erros de instrumento descartados) — só no doc comment do pacote.</td></tr>
+    <tr><td><span class="badge baixo">Baixo</span></td><td><code>VERSION</code> (0.1.0) sem git tag correspondente; exemplos em <code>examples/</code> não são mencionados no README.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="prioridades">11. Plano de Ação Priorizado</h2>
+
+<h3>🔥 Imediato (bloqueantes de confiança)</h3>
+<table>
+  <thead><tr><th>#</th><th>Ação</th><th>Local</th><th>Esforço</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>Resolver o stub do <code>Flush</code>: implementar INSERT real ou retornar <code>ErrNotImplemented</code> explícito</td><td><code>clickhouse/clickhouse.go:147</code></td><td>Médio</td></tr>
+    <tr><td>2</td><td>Fechar <code>rows</code> no benchmark do Postgres</td><td><code>postgres/bench_test.go:34</code></td><td>Baixo</td></tr>
+    <tr><td>3</td><td>Gerar Msg-ID fora do closure de retry no <code>Publish</code></td><td><code>nats/nats.go:211</code></td><td>Baixo</td></tr>
+    <tr><td>4</td><td>Corrigir exemplo do README e adicionar LICENSE (MIT)</td><td><code>README.md:146</code>, raiz</td><td>Baixo</td></tr>
+  </tbody>
+</table>
+
+<h3>🛡️ Curto prazo (segurança e robustez)</h3>
+<table>
+  <thead><tr><th>#</th><th>Ação</th><th>Local</th><th>Esforço</th></tr></thead>
+  <tbody>
+    <tr><td>5</td><td>Adicionar Username/Password/TLS/DialTimeout à Config do ClickHouse</td><td><code>clickhouse/clickhouse.go:16-25</code></td><td>Baixo</td></tr>
+    <tr><td>6</td><td>SQLite: <code>SetMaxOpenConns(1)</code> ou DSN <code>mode=memory&amp;cache=shared</code></td><td><code>sqlite/sqlite.go:14</code></td><td>Baixo</td></tr>
+    <tr><td>7</td><td>GetOrSet: singleflight ou <code>SET NX</code>; factory recebendo ctx</td><td><code>redis/redis.go:75</code></td><td>Médio</td></tr>
+    <tr><td>8</td><td>Cap no backoff (maxBackoff) e tratamento de <code>ErrStreamNameAlreadyInUse</code></td><td><code>nats/nats.go:276,357</code></td><td>Baixo</td></tr>
+    <tr><td>9</td><td>Guarda de nil no adapterLogger + <code>SetStatus(codes.Error)</code> no RecordError</td><td><code>adapters/goobservability/adapter.go:98,160</code></td><td>Baixo</td></tr>
+    <tr><td>10</td><td>CI: adicionar cobertura, govulncheck e golangci-lint</td><td><code>.github/workflows/ci.yml</code></td><td>Médio</td></tr>
+  </tbody>
+</table>
+
+<h3>📈 Médio prazo (consistência e qualidade)</h3>
+<table>
+  <thead><tr><th>#</th><th>Ação</th><th>Esforço</th></tr></thead>
+  <tbody>
+    <tr><td>11</td><td>Expor <code>Shutdown(ctx)</code> no adaptador goobservability (flush de providers)</td><td>Médio</td></tr>
+    <tr><td>12</td><td>Decidir estratégia de instrumentação do Postgres: cobrir Get/Select/Queryx/Tx ou documentar a limitação; corrigir gate Tracer/Meter</td><td>Médio</td></tr>
+    <tr><td>13</td><td>Sanitizar/tornar opt-in o atributo <code>db.statement</code></td><td>Baixo</td></tr>
+    <tr><td>14</td><td>Testes de integração ClickHouse (buffer, BatchSize, ticker, flush) com testcontainers</td><td>Médio</td></tr>
+    <tr><td>15</td><td>Corrigir testes "fantasma" (<code>TestHealthCheck_NoConnection</code>, <code>TestHealthCheck_NotConnected</code>, <code>TestDB_Close</code>) e benchmarks executáveis via env/testcontainers</td><td>Médio</td></tr>
+    <tr><td>16</td><td>Padronizar lifecycle (<code>Close</code> vs <code>Shutdown(ctx)</code>) e erros sentinel (<code>clickhouse.ErrClosed</code>); remover atomicBool/noopSpan caseiros e corrigir RELEASE_NOTES</td><td>Médio</td></tr>
+    <tr><td>17</td><td>Expor pool/timeouts nas Configs (redis: PoolSize, timeouts; postgres: ConnMaxIdleTime)</td><td>Baixo</td></tr>
+    <tr><td>18</td><td>Adicionar CONTRIBUTING.md, SECURITY.md; criar git tag v0.1.0 e workflow de release</td><td>Baixo</td></tr>
+  </tbody>
+</table>
+
+<footer>
+  <p>Relatório gerado por análise estática assistida (Kimi Code CLI) — 25/07/2026 · go-commons-libs v0.1.0<br>
+  Verificações locais: <code>go build</code> ✔ · <code>go vet</code> ✔ · <code>gofmt</code> ✔ · <code>git pull</code>: Already up to date ✔<br>
+  Nenhum arquivo de código foi alterado durante esta análise.</p>
+</footer>
+
+</div>
+</body>
+</html>
