@@ -2,20 +2,33 @@ package redis
 
 import (
 	"context"
+	"os"
 	"testing"
 
 	"github.com/katana-studio/go-commons-libs/observability"
 )
 
-func BenchmarkGetOrSet(b *testing.B) {
+func newBenchClient(b *testing.B) *Client {
+	b.Helper()
+	addr := os.Getenv("REDIS_ADDR")
+	if addr == "" {
+		b.Skip("set REDIS_ADDR to run this benchmark")
+	}
+
 	ctx := context.Background()
-	cfg := Config{Addr: "localhost:1"}
-	client, err := New(ctx, cfg, observability.NoOp())
+	client, err := New(ctx, Config{Addr: addr}, observability.NoOp())
 	if err != nil {
 		b.Skipf("no redis: %v", err)
 	}
-	defer client.Close()
+	b.Cleanup(func() { _ = client.Close() })
+	return client
+}
 
+func BenchmarkGetOrSet(b *testing.B) {
+	client := newBenchClient(b)
+	ctx := context.Background()
+
+	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_, _ = client.GetOrSet(ctx, "bench-key", 0, func() (string, error) {
@@ -25,14 +38,10 @@ func BenchmarkGetOrSet(b *testing.B) {
 }
 
 func BenchmarkIncr(b *testing.B) {
+	client := newBenchClient(b)
 	ctx := context.Background()
-	cfg := Config{Addr: "localhost:1"}
-	client, err := New(ctx, cfg, observability.NoOp())
-	if err != nil {
-		b.Skipf("no redis: %v", err)
-	}
-	defer client.Close()
 
+	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_, _ = client.Incr(ctx, "bench-incr")
@@ -40,14 +49,10 @@ func BenchmarkIncr(b *testing.B) {
 }
 
 func BenchmarkPublish(b *testing.B) {
+	client := newBenchClient(b)
 	ctx := context.Background()
-	cfg := Config{Addr: "localhost:1"}
-	client, err := New(ctx, cfg, observability.NoOp())
-	if err != nil {
-		b.Skipf("no redis: %v", err)
-	}
-	defer client.Close()
 
+	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_ = client.Publish(ctx, "bench-channel", "payload")
