@@ -61,3 +61,14 @@ Os benchmarks do pacote SHALL ler o endereço do serviço da mesma variável de 
 #### Scenario: Benchmark executa com serviço disponível
 - **WHEN** a variável de ambiente aponta para um serviço saudável
 - **THEN** o benchmark SHALL executar todas as iterações sem esgotar o pool de conexões e reportando alocações
+
+### Requirement: Lifecycle Padronizado
+O conector SHALL expor `Shutdown(ctx context.Context) error` idempotente como contrato de encerramento, em substituição a `Close()`. Chamadas repetidas de `Shutdown` SHALL retornar sucesso sem efeitos adicionais. O ctx SHALL ser aceito por simetria de contrato entre os conectores (postgres, redis, nats, clickhouse); o godoc SHALL documentar o comportamento quando o ctx já está cancelado.
+
+#### Scenario: Shutdown encerra o pool
+- **WHEN** `Shutdown(ctx)` é chamado em um DB ativo
+- **THEN** os recursos subjacentes SHALL ser liberados e operações subsequentes SHALL falhar
+
+#### Scenario: Shutdown idempotente
+- **WHEN** `Shutdown(ctx)` é chamado duas vezes consecutivas
+- **THEN** a segunda chamada SHALL retornar sem erro e sem bloquear

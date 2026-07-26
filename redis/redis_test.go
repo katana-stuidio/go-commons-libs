@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/katana-studio/go-commons-libs/observability"
+	gr "github.com/redis/go-redis/v9"
 	"go.uber.org/goleak"
 )
 
@@ -29,7 +30,7 @@ func TestNew_FailFast_OnUnreachableServer(t *testing.T) {
 	cfg := Config{Addr: "localhost:1"}
 	client, err := New(ctx, cfg, observability.NoOp())
 	if err == nil {
-		_ = client.Close()
+		_ = client.Shutdown(ctx)
 		t.Fatal("expected error for unreachable server")
 	}
 }
@@ -40,7 +41,7 @@ func TestNew_CancelledContext(t *testing.T) {
 	cfg := Config{Addr: "localhost:6379"}
 	client, err := New(ctx, cfg, observability.NoOp())
 	if err == nil {
-		_ = client.Close()
+		_ = client.Shutdown(ctx)
 		t.Fatal("expected error for cancelled context")
 	}
 }
@@ -52,5 +53,19 @@ func TestConfig_TLSConfigAccepted(t *testing.T) {
 	cfg.setDefaults()
 	if cfg.TLSConfig == nil {
 		t.Fatal("TLSConfig was lost")
+	}
+}
+
+func TestShutdown_Idempotent(t *testing.T) {
+	// gr.NewClient does not dial until the first command, so the idempotency
+	// contract is testable without a server.
+	client := &Client{Client: gr.NewClient(&gr.Options{Addr: "localhost:1"})}
+
+	ctx := context.Background()
+	if err := client.Shutdown(ctx); err != nil {
+		t.Fatalf("first Shutdown: %v", err)
+	}
+	if err := client.Shutdown(ctx); err != nil {
+		t.Errorf("second Shutdown must return nil, got %v", err)
 	}
 }

@@ -79,8 +79,11 @@ Regras-chave destiladas (aplicar em todo código novo e nas correções):
 - **Telemetria:** spans + métricas nas operações públicas; atributos de baixa
   cardinalidade; **não registrar payloads completos** (queries com literais podem
   conter PII — sanitizar ou tornar opt-in).
-- **Lifecycle:** convergindo para `Shutdown(ctx) error` idempotente (`sync.Once`);
-  `Close()` sem ctx é legado (postgres/redis).
+- **Lifecycle:** todos os conectores expõem `Shutdown(ctx) error` idempotente
+  (`sync.Once`) como contrato de encerramento; `Close()` sem ctx não faz parte do
+  contrato documentado (breaking em postgres/redis no change
+  `standardize-lifecycle`). O ctx é aceito por simetria de contrato: recursos são
+  sempre liberados, mesmo com ctx cancelado.
 - **Erros sentinel** por pacote: `ErrClosed`, `ErrNotConnected` (ver `nats/` como referência).
 - **Sem credenciais** em código; TLS sempre configurável via `*tls.Config` injetado.
 - Benchmarks devem ser **executáveis**: endereço do serviço lido da mesma variável

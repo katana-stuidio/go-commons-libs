@@ -20,7 +20,7 @@ func newBenchClient(b *testing.B) *Client {
 	if err != nil {
 		b.Skipf("no redis: %v", err)
 	}
-	b.Cleanup(func() { _ = client.Close() })
+	b.Cleanup(func() { _ = client.Shutdown(context.Background()) })
 	return client
 }
 

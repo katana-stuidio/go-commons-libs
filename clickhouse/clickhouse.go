@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"regexp"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -140,16 +141,16 @@ type AnalyticsStore interface {
 
 // Store implements AnalyticsStore using clickhouse-go with internal buffering.
 type Store struct {
-	conn   driver.Conn
-	obs    observability.Observability
-	buffer []Event
-	mu     sync.Mutex
-	ticker *time.Ticker
-	stop   chan struct{}
-	wg     sync.WaitGroup
-	closed atomicBool
-	close  sync.Once
-	cfg    Config
+	conn         driver.Conn
+	obs          observability.Observability
+	buffer       []Event
+	mu           sync.Mutex
+	ticker       *time.Ticker
+	stop         chan struct{}
+	wg           sync.WaitGroup
+	closed       atomic.Bool
+	shutdownOnce sync.Once
+	cfg          Config
 }
 
 // New creates a new ClickHouse store. The target table must already exist on
@@ -329,7 +330,7 @@ func (s *Store) insertBatch(ctx context.Context, batch []Event) error {
 // Shutdown flushes pending events and closes the store. Idempotent.
 func (s *Store) Shutdown(ctx context.Context) error {
 	var err error
-	s.close.Do(func() {
+	s.shutdownOnce.Do(func() {
 		s.closed.Store(true)
 		s.ticker.Stop()
 		close(s.stop)
@@ -362,8 +363,13 @@ func (s *Store) Shutdown(ctx context.Context) error {
 	return err
 }
 
-// HealthCheck verifies the ClickHouse connection is active.
+// HealthCheck verifies the ClickHouse connection is active. It returns a
+// descriptive error on a zero-value Store (nil connection) instead of
+// panicking.
 func (s *Store) HealthCheck(ctx context.Context) error {
+	if s.conn == nil {
+		return errors.New("clickhouse: store not initialized")
+	}
 	return s.conn.Ping(ctx)
 }
 
@@ -386,30 +392,7 @@ func (s *Store) backgroundFlush() {
 
 func (s *Store) startSpan(ctx context.Context, name string) (context.Context, observability.Span) {
 	if s.obs.Tracer == nil {
-		return ctx, &noopSpan{}
+		return ctx, observability.NoopSpan{}
 	}
 	return s.obs.Tracer.Start(ctx, name)
-}
-
-type noopSpan struct{}
-
-func (n *noopSpan) End()                                     {}
-func (n *noopSpan) SetAttributes(...observability.Attribute) {}
-func (n *noopSpan) RecordError(error)                        {}
-
-type atomicBool struct {
-	v bool
-	m sync.RWMutex
-}
-
-func (a *atomicBool) Store(v bool) {
-	a.m.Lock()
-	a.v = v
-	a.m.Unlock()
-}
-
-func (a *atomicBool) Load() bool {
-	a.m.RLock()
-	defer a.m.RUnlock()
-	return a.v
 }

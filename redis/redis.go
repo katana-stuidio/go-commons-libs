@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/katana-studio/go-commons-libs/observability"
@@ -38,8 +39,9 @@ func (c *Config) setDefaults() {
 // Client wraps go-redis with telemetry and convenience methods.
 type Client struct {
 	*gr.Client
-	obs     observability.Observability
-	sfGroup singleflight.Group
+	obs          observability.Observability
+	sfGroup      singleflight.Group
+	shutdownOnce sync.Once
 }
 
 // New creates a new Redis client. It verifies connectivity with a ping that
@@ -63,9 +65,27 @@ func New(ctx context.Context, cfg Config, obs observability.Observability) (*Cli
 	return &Client{Client: client, obs: obs}, nil
 }
 
-// Close closes the Redis connection.
-func (c *Client) Close() error {
-	return c.Client.Close()
+// Shutdown closes the Redis connection. It is idempotent: repeated calls
+// return nil without additional effects.
+//
+// The ctx is accepted for contract symmetry with the other connectors
+// (postgres, nats, clickhouse). The client is always closed, even when ctx
+// is already cancelled: resource release never depends on a live context.
+// If ctx is cancelled before the close completes, Shutdown returns
+// ctx.Err() and the close still proceeds to completion in the background.
+func (c *Client) Shutdown(ctx context.Context) error {
+	var err error
+	c.shutdownOnce.Do(func() {
+		done := make(chan error, 1)
+		go func() { done <- c.Client.Close() }()
+		select {
+		case closeErr := <-done:
+			err = closeErr
+		case <-ctx.Done():
+			err = ctx.Err()
+		}
+	})
+	return err
 }
 
 // HealthCheck verifies the Redis connection is active.

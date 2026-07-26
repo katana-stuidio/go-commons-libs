@@ -56,7 +56,7 @@ func connect(t *testing.T, dsn string) *DB {
 	if err != nil {
 		t.Fatalf("postgres.New: %v", err)
 	}
-	t.Cleanup(func() { _ = db.Close() })
+	t.Cleanup(func() { _ = db.Shutdown(context.Background()) })
 	return db
 }
 

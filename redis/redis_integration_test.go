@@ -40,7 +40,7 @@ func startRedis(t *testing.T) *Client {
 	if err != nil {
 		t.Fatalf("redis.New: %v", err)
 	}
-	t.Cleanup(func() { _ = client.Close() })
+	t.Cleanup(func() { _ = client.Shutdown(context.Background()) })
 	return client
 }
 

@@ -152,6 +152,10 @@ O sistema SHALL expor `Shutdown(ctx)` que encerra o buffer de flush de forma seg
 - **WHEN** `Shutdown(ctx)` é chamado concorrentemente com `RecordEvent`
 - **THEN** nenhuma condição de corrida SHALL ocorrer; o goroutine de background de flush SHALL ser terminado graciosamente
 
+#### Scenario: HealthCheck em Store zero-value
+- **WHEN** `HealthCheck(ctx)` é chamado em um `Store` não inicializado (zero-value)
+- **THEN** o método SHALL retornar um erro descritivo; nenhum panic SHALL ocorrer
+
 ### Requirement: Error Handling Sem Panic
 O sistema SHALL NOT usar `panic` ou `log.Fatal`. Todas as falhas recuperáveis SHALL retornar `error`.
 

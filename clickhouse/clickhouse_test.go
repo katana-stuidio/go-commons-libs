@@ -354,3 +354,11 @@ func TestRecordEvent_AfterShutdown(t *testing.T) {
 		t.Errorf("expected ErrClosed after shutdown, got %v", err)
 	}
 }
+
+func TestHealthCheck_ZeroValueStore(t *testing.T) {
+	var s Store
+	err := s.HealthCheck(context.Background())
+	if err == nil {
+		t.Fatal("expected descriptive error for zero-value Store, got nil")
+	}
+}

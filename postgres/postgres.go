@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sync"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -39,7 +40,8 @@ func (c *Config) setDefaults() {
 // DB wraps sqlx.DB with telemetry and lifecycle methods.
 type DB struct {
 	*sqlx.DB
-	obs observability.Observability
+	obs          observability.Observability
+	shutdownOnce sync.Once
 }
 
 // New creates a new PostgreSQL connection pool.
@@ -58,9 +60,27 @@ func New(ctx context.Context, cfg Config, obs observability.Observability) (*DB,
 	return &DB{DB: sqlDB, obs: obs}, nil
 }
 
-// Close closes the underlying connection pool.
-func (db *DB) Close() error {
-	return db.DB.Close()
+// Shutdown closes the underlying connection pool. It is idempotent:
+// repeated calls return nil without additional effects.
+//
+// The ctx is accepted for contract symmetry with the other connectors
+// (redis, nats, clickhouse). The pool is always closed, even when ctx is
+// already cancelled: resource release never depends on a live context. If
+// ctx is cancelled before the close completes, Shutdown returns ctx.Err()
+// and the close still proceeds to completion in the background.
+func (db *DB) Shutdown(ctx context.Context) error {
+	var err error
+	db.shutdownOnce.Do(func() {
+		done := make(chan error, 1)
+		go func() { done <- db.DB.Close() }()
+		select {
+		case closeErr := <-done:
+			err = closeErr
+		case <-ctx.Done():
+			err = ctx.Err()
+		}
+	})
+	return err
 }
 
 // HealthCheck verifies the database connection is active.

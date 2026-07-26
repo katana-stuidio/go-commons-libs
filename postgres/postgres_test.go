@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/katana-studio/go-commons-libs/observability"
 	"go.uber.org/goleak"
 )
@@ -48,21 +49,39 @@ func TestHealthCheck_NoConnection(t *testing.T) {
 		// Connection failure at New is acceptable; skip further checks
 		return
 	}
-	defer db.Close()
+	defer func() { _ = db.Shutdown(ctx) }()
 
 	if err := db.HealthCheck(ctx); err == nil {
 		t.Log("healthcheck succeeded unexpectedly (server may be running)")
 	}
 }
 
-func TestDB_Close(t *testing.T) {
+func TestDB_Shutdown(t *testing.T) {
 	ctx := context.Background()
 	cfg := Config{DSN: "postgres://localhost:1/nonexistent"}
 	db, err := New(ctx, cfg, observability.NoOp())
 	if err != nil {
 		return
 	}
-	if err := db.Close(); err != nil {
-		t.Errorf("Close error: %v", err)
+	if err := db.Shutdown(ctx); err != nil {
+		t.Errorf("Shutdown error: %v", err)
+	}
+}
+
+func TestShutdown_Idempotent(t *testing.T) {
+	// sqlx.Open does not connect, so the idempotency contract is testable
+	// without a server.
+	sqlDB, err := sqlx.Open("pgx", "postgres://localhost:1/nonexistent")
+	if err != nil {
+		t.Fatalf("sqlx.Open: %v", err)
+	}
+	db := &DB{DB: sqlDB}
+
+	ctx := context.Background()
+	if err := db.Shutdown(ctx); err != nil {
+		t.Fatalf("first Shutdown: %v", err)
+	}
+	if err := db.Shutdown(ctx); err != nil {
+		t.Errorf("second Shutdown must return nil, got %v", err)
 	}
 }

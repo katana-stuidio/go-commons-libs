@@ -17,7 +17,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Shutdown(ctx) }()
 
 	if err := db.HealthCheck(ctx); err != nil {
 		log.Fatal(err)

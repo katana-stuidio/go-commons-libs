@@ -19,7 +19,7 @@ func BenchmarkExecContext(b *testing.B) {
 	if err != nil {
 		b.Skipf("no postgres available: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Shutdown(ctx) }()
 
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -39,7 +39,7 @@ func BenchmarkQueryContext(b *testing.B) {
 	if err != nil {
 		b.Skipf("no postgres available: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Shutdown(ctx) }()
 
 	b.ReportAllocs()
 	b.ResetTimer()

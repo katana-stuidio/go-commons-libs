@@ -18,7 +18,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Shutdown(ctx) }()
 
 	val, err := client.GetOrSet(ctx, "key", time.Minute, func(ctx context.Context) (string, error) {
 		return "computed", nil
