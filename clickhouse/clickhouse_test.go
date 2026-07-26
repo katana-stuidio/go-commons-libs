@@ -2,6 +2,8 @@ package clickhouse
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,6 +30,196 @@ func TestConfigDefaults(t *testing.T) {
 	if cfg.FlushInterval != 5*time.Second {
 		t.Errorf("FlushInterval = %v, want 5s", cfg.FlushInterval)
 	}
+	if cfg.Table != "analytics_events" {
+		t.Errorf("Table = %q, want analytics_events", cfg.Table)
+	}
+	if cfg.MaxBufferEvents != 10*cfg.BatchSize {
+		t.Errorf("MaxBufferEvents = %d, want %d", cfg.MaxBufferEvents, 10*cfg.BatchSize)
+	}
+	if cfg.AutoCreateTable {
+		t.Error("AutoCreateTable default should be false")
+	}
+	if cfg.OnFlushError != nil {
+		t.Error("OnFlushError default should be nil")
+	}
+}
+
+func TestNew_InvalidTableName(t *testing.T) {
+	ctx := context.Background()
+	for _, table := range []string{`"; DROP TABLE users`, "foo;bar", "1table", "my-table", "my table"} {
+		_, err := New(ctx, Config{Addr: "localhost:9000", Table: table}, observability.NoOp())
+		if err == nil {
+			t.Errorf("table %q: expected validation error, got nil", table)
+		}
+	}
+}
+
+func TestCreateTableDDL(t *testing.T) {
+	got := createTableDDL("analytics_events")
+	want := "CREATE TABLE IF NOT EXISTS analytics_events " +
+		"(timestamp DateTime64(3), name String, payload String) " +
+		"ENGINE = MergeTree ORDER BY (timestamp, name)"
+	if got != want {
+		t.Errorf("DDL = %q, want %q", got, want)
+	}
+}
+
+// newTestStore builds a Store without a server connection, for buffer-level
+// unit tests that inject the insert function directly.
+func newTestStore(cfg Config) *Store {
+	cfg.setDefaults()
+	return &Store{
+		obs:    observability.NoOp(),
+		buffer: make([]Event, 0, cfg.BatchSize),
+		cfg:    cfg,
+	}
+}
+
+func TestErrClosed_RecordEventAndFlush(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(Config{})
+	s.closed.Store(true)
+
+	if err := s.RecordEvent(ctx, Event{Name: "test"}); !errors.Is(err, ErrClosed) {
+		t.Errorf("RecordEvent after shutdown: expected ErrClosed, got %v", err)
+	}
+	if err := s.Flush(ctx); !errors.Is(err, ErrClosed) {
+		t.Errorf("Flush after shutdown: expected ErrClosed, got %v", err)
+	}
+}
+
+func TestFlushBuffer_Empty(t *testing.T) {
+	s := newTestStore(Config{})
+	called := false
+	n, err := s.flushBuffer(context.Background(), func(context.Context, []Event) error {
+		called = true
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("flushBuffer: %v", err)
+	}
+	if n != 0 {
+		t.Errorf("n = %d, want 0", n)
+	}
+	if called {
+		t.Error("insertFn should not be called for an empty buffer")
+	}
+}
+
+func TestFlushBuffer_RequeueOnFailure(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(Config{BatchSize: 10, MaxBufferEvents: 100})
+	s.buffer = append(s.buffer,
+		Event{Name: "a", Timestamp: time.Now()},
+		Event{Name: "b", Timestamp: time.Now()},
+	)
+
+	fail := errors.New("insert failed")
+	n, err := s.flushBuffer(ctx, func(context.Context, []Event) error { return fail })
+	if !errors.Is(err, fail) {
+		t.Fatalf("expected wrapped insert error, got %v", err)
+	}
+	if n != 2 {
+		t.Errorf("n = %d, want 2", n)
+	}
+	if len(s.buffer) != 2 || s.buffer[0].Name != "a" || s.buffer[1].Name != "b" {
+		t.Errorf("buffer = %v, want events [a b] requeued in order", eventNames(s.buffer))
+	}
+}
+
+func TestFlushBuffer_RequeuePreservesOrderWithNewEvents(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(Config{BatchSize: 10, MaxBufferEvents: 100})
+	s.buffer = append(s.buffer, Event{Name: "a"}, Event{Name: "b"})
+
+	fail := errors.New("insert failed")
+	if _, err := s.flushBuffer(ctx, func(context.Context, []Event) error { return fail }); err == nil {
+		t.Fatal("expected error")
+	}
+	// New events arrive after the failed flush; they must stay behind the
+	// requeued batch.
+	s.buffer = append(s.buffer, Event{Name: "c"})
+	if got := eventNames(s.buffer); got != "[a b c]" {
+		t.Errorf("buffer = %s, want [a b c]", got)
+	}
+}
+
+// fakeMeter captures IncrementCounter calls for assertions.
+type fakeMeter struct {
+	mu       sync.Mutex
+	counters []counterCall
+}
+
+type counterCall struct {
+	name  string
+	attrs []observability.Attribute
+}
+
+func (f *fakeMeter) RecordDuration(context.Context, string, time.Duration, ...observability.Attribute) {
+}
+
+func (f *fakeMeter) IncrementCounter(_ context.Context, name string, attrs ...observability.Attribute) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.counters = append(f.counters, counterCall{name: name, attrs: attrs})
+}
+
+func (f *fakeMeter) droppedCount() (int, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.counters {
+		if c.name != "analytics_events_dropped" {
+			continue
+		}
+		for _, a := range c.attrs {
+			if a.Key() == "dropped.count" {
+				v, _ := a.Value().(int)
+				return v, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func TestFlushBuffer_DropsOldestAboveMaxBuffer(t *testing.T) {
+	ctx := context.Background()
+	meter := &fakeMeter{}
+	s := newTestStore(Config{BatchSize: 2, MaxBufferEvents: 3})
+	s.obs = observability.New(nil, nil, meter)
+	s.buffer = append(s.buffer, Event{Name: "a"}, Event{Name: "b"})
+
+	fail := errors.New("insert failed")
+	insert := func(context.Context, []Event) error { return fail }
+
+	// First failure: [a b] requeued, still under the cap.
+	if _, err := s.flushBuffer(ctx, insert); err == nil {
+		t.Fatal("expected error")
+	}
+	// New events arrive; buffer becomes [a b c d].
+	s.buffer = append(s.buffer, Event{Name: "c"}, Event{Name: "d"})
+
+	// Second failure swaps [a b c d] out and requeues it: 4 events over a cap
+	// of 3, so the oldest ("a") must be dropped.
+	if _, err := s.flushBuffer(ctx, insert); err == nil {
+		t.Fatal("expected error")
+	}
+	if got := eventNames(s.buffer); got != "[b c d]" {
+		t.Errorf("buffer = %s, want [b c d] (oldest dropped)", got)
+	}
+	if dropped, ok := meter.droppedCount(); !ok || dropped != 1 {
+		t.Errorf("analytics_events_dropped metric = (%d, %v), want (1, true)", dropped, ok)
+	}
+}
+
+func eventNames(events []Event) string {
+	names := "["
+	for i, e := range events {
+		if i > 0 {
+			names += " "
+		}
+		names += e.Name
+	}
+	return names + "]"
 }
 
 func TestNew_InvalidAddr(t *testing.T) {
@@ -79,7 +271,7 @@ func TestRecordEvent_AfterShutdown(t *testing.T) {
 	}
 	_ = store.Shutdown(ctx)
 
-	if err := store.RecordEvent(ctx, Event{Name: "test"}); err == nil {
-		t.Error("expected error after shutdown")
+	if err := store.RecordEvent(ctx, Event{Name: "test"}); !errors.Is(err, ErrClosed) {
+		t.Errorf("expected ErrClosed after shutdown, got %v", err)
 	}
 }

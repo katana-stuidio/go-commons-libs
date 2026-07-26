@@ -1,9 +1,16 @@
 // Package clickhouse provides a ClickHouse connector with bulk insert buffering.
+//
+// Events are buffered in memory and persisted in batches to a generic table
+// (timestamp, name, payload JSON). The target table must exist on the server,
+// or Config.AutoCreateTable must be set so the constructor creates it.
 package clickhouse
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
 	"sync"
 	"time"
 
@@ -11,6 +18,14 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/katana-studio/go-commons-libs/observability"
 )
+
+// ErrClosed is returned when an operation is attempted on a closed store.
+var ErrClosed = errors.New("clickhouse: store is closed")
+
+// tableNamePattern matches valid ClickHouse table identifiers. It exists to
+// reject names that could break or inject SQL, since identifiers cannot be
+// parameterized in INSERT/DDL statements.
+var tableNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // Config holds ClickHouse connection settings.
 type Config struct {
@@ -22,6 +37,22 @@ type Config struct {
 	BatchSize int
 	// FlushInterval is the maximum time between automatic flushes (default: 5s).
 	FlushInterval time.Duration
+	// Table is the destination table for events (default: analytics_events).
+	// It must match ^[A-Za-z_][A-Za-z0-9_]*$ because identifiers cannot be
+	// parameterized.
+	Table string
+	// AutoCreateTable, when true, makes New run the generic CREATE TABLE IF NOT
+	// EXISTS DDL before returning (default: false). Opt-in: creating tables as a
+	// constructor side effect requires appropriate server permissions.
+	AutoCreateTable bool
+	// MaxBufferEvents caps how many events are retained in the buffer across
+	// consecutive flush failures (default: 10 x BatchSize). Above the cap, the
+	// oldest events are dropped and the analytics_events_dropped metric is emitted.
+	MaxBufferEvents int
+	// OnFlushError is an optional hook invoked with the error when a
+	// background (ticker) flush fails (default: nil, error discarded). It runs on
+	// the ticker goroutine, so it must be lightweight and safe for concurrent use.
+	OnFlushError func(error)
 }
 
 func (c *Config) setDefaults() {
@@ -37,6 +68,19 @@ func (c *Config) setDefaults() {
 	if c.FlushInterval <= 0 {
 		c.FlushInterval = 5 * time.Second
 	}
+	if c.Table == "" {
+		c.Table = "analytics_events"
+	}
+	if c.MaxBufferEvents <= 0 {
+		c.MaxBufferEvents = 10 * c.BatchSize
+	}
+}
+
+// createTableDDL returns the DDL for the generic events table.
+func createTableDDL(table string) string {
+	return "CREATE TABLE IF NOT EXISTS " + table +
+		" (timestamp DateTime64(3), name String, payload String)" +
+		" ENGINE = MergeTree ORDER BY (timestamp, name)"
 }
 
 // Event is a generic event for analytics storage.
@@ -67,9 +111,15 @@ type Store struct {
 	cfg    Config
 }
 
-// New creates a new ClickHouse store.
+// New creates a new ClickHouse store. The target table must already exist on
+// the server unless cfg.AutoCreateTable is true, in which case New runs the
+// generic CREATE TABLE IF NOT EXISTS DDL after pinging the server.
 func New(ctx context.Context, cfg Config, obs observability.Observability) (*Store, error) {
 	cfg.setDefaults()
+
+	if !tableNamePattern.MatchString(cfg.Table) {
+		return nil, fmt.Errorf("clickhouse: invalid table name %q: must match %s", cfg.Table, tableNamePattern)
+	}
 
 	conn, err := clickhouse.Open(&clickhouse.Options{
 		Addr: []string{cfg.Addr},
@@ -82,6 +132,13 @@ func New(ctx context.Context, cfg Config, obs observability.Observability) (*Sto
 	if err := conn.Ping(ctx); err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("ping clickhouse: %w", err)
+	}
+
+	if cfg.AutoCreateTable {
+		if err := conn.Exec(ctx, createTableDDL(cfg.Table)); err != nil {
+			_ = conn.Close()
+			return nil, fmt.Errorf("clickhouse: create table %q: %w", cfg.Table, err)
+		}
 	}
 
 	s := &Store{
@@ -102,7 +159,7 @@ func New(ctx context.Context, cfg Config, obs observability.Observability) (*Sto
 // RecordEvent adds an event to the buffer for bulk insertion.
 func (s *Store) RecordEvent(ctx context.Context, event Event) error {
 	if s.closed.Load() {
-		return fmt.Errorf("clickhouse store is closed")
+		return fmt.Errorf("%w", ErrClosed)
 	}
 
 	ctx, span := s.startSpan(ctx, "clickhouse.RecordEvent")
@@ -127,33 +184,107 @@ func (s *Store) RecordEvent(ctx context.Context, event Event) error {
 	return nil
 }
 
-// Flush synchronously persists all pending events.
+// Flush synchronously persists all pending events with a single INSERT batch
+// into the configured table, respecting the context deadline.
+//
+// If the INSERT fails, the batch is requeued at the front of the buffer for
+// the next flush cycle, up to Config.MaxBufferEvents; the oldest events beyond
+// the cap are dropped and reported via the analytics_events_dropped metric.
+// Because a network failure after a partial commit is indistinguishable from a
+// pre-commit failure, a requeued batch may produce duplicate rows; analytics
+// workloads are expected to tolerate this (ReplicatedMergeTree tables dedup
+// identical blocks natively).
 func (s *Store) Flush(ctx context.Context) error {
+	if s.closed.Load() {
+		return fmt.Errorf("%w", ErrClosed)
+	}
+	return s.flush(ctx)
+}
+
+// flush is the internal flush path used by Flush, Shutdown and the background
+// ticker. Unlike Flush it does not check the closed flag, so Shutdown can
+// still persist pending events after marking the store closed.
+func (s *Store) flush(ctx context.Context) error {
 	ctx, span := s.startSpan(ctx, "clickhouse.Flush")
 	defer span.End()
 
 	start := time.Now()
 
-	s.mu.Lock()
-	batch := make([]Event, len(s.buffer))
-	copy(batch, s.buffer)
-	s.buffer = s.buffer[:0]
-	s.mu.Unlock()
-
-	if len(batch) == 0 {
-		return nil
+	n, err := s.flushBuffer(ctx, s.insertBatch)
+	if err != nil {
+		span.RecordError(err)
 	}
 
-	// Note: actual INSERT implementation depends on schema.
-	// For the generic connector, we emit metrics and skip if no table exists.
-	_ = batch
-
-	if s.obs.Meter != nil {
+	if n > 0 && s.obs.Meter != nil {
 		s.obs.Meter.RecordDuration(ctx, "analytics_flush_duration_ms", time.Since(start),
-			observability.Int("flush.count", len(batch)),
+			observability.Int("flush.count", n),
 		)
 	}
 
+	return err
+}
+
+// flushBuffer swaps the current buffer out (O(1)) and inserts it with insertFn.
+// On failure it requeues the batch at the front of the buffer, dropping the
+// oldest events beyond MaxBufferEvents, and returns the insert error wrapped.
+// It returns the number of events in the flushed batch.
+func (s *Store) flushBuffer(ctx context.Context, insertFn func(context.Context, []Event) error) (int, error) {
+	s.mu.Lock()
+	batch := s.buffer
+	s.buffer = make([]Event, 0, s.cfg.BatchSize)
+	s.mu.Unlock()
+
+	if len(batch) == 0 {
+		return 0, nil
+	}
+
+	if err := insertFn(ctx, batch); err != nil {
+		dropped := s.requeue(batch)
+		if dropped > 0 && s.obs.Meter != nil {
+			s.obs.Meter.IncrementCounter(ctx, "analytics_events_dropped",
+				observability.Int("dropped.count", dropped),
+			)
+		}
+		return len(batch), fmt.Errorf("clickhouse: insert batch of %d events (%d dropped): %w", len(batch), dropped, err)
+	}
+	return len(batch), nil
+}
+
+// requeue puts batch back at the front of the buffer, preserving event order.
+// If the buffer exceeds MaxBufferEvents, the oldest events are dropped; it
+// returns the number of dropped events.
+func (s *Store) requeue(batch []Event) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.buffer = append(batch, s.buffer...)
+	if len(s.buffer) <= s.cfg.MaxBufferEvents {
+		return 0
+	}
+	dropped := len(s.buffer) - s.cfg.MaxBufferEvents
+	s.buffer = s.buffer[dropped:]
+	return dropped
+}
+
+// insertBatch persists events into the configured table with a single INSERT
+// statement via the driver's batch API, serializing Payload as JSON.
+func (s *Store) insertBatch(ctx context.Context, batch []Event) error {
+	b, err := s.conn.PrepareBatch(ctx, "INSERT INTO "+s.cfg.Table)
+	if err != nil {
+		return fmt.Errorf("prepare batch: %w", err)
+	}
+	for _, ev := range batch {
+		payload, err := json.Marshal(ev.Payload)
+		if err != nil {
+			return fmt.Errorf("marshal payload of event %q: %w", ev.Name, err)
+		}
+		if err := b.Append(ev.Timestamp, ev.Name, string(payload)); err != nil {
+			return fmt.Errorf("append event %q: %w", ev.Name, err)
+		}
+	}
+	if err := b.Send(); err != nil {
+		return fmt.Errorf("send batch: %w", err)
+	}
 	return nil
 }
 
@@ -165,8 +296,9 @@ func (s *Store) Shutdown(ctx context.Context) error {
 		s.ticker.Stop()
 		close(s.stop)
 
-		// Flush remaining events with deadline
-		flushErr := s.Flush(ctx)
+		// Flush remaining events with deadline via the internal path, which
+		// bypasses the ErrClosed guard.
+		flushErr := s.flush(ctx)
 		if flushErr != nil {
 			err = flushErr
 		}
@@ -202,7 +334,12 @@ func (s *Store) backgroundFlush() {
 	for {
 		select {
 		case <-s.ticker.C:
-			_ = s.Flush(context.Background())
+			ctx, cancel := context.WithTimeout(context.Background(), s.cfg.FlushInterval)
+			err := s.flush(ctx)
+			cancel()
+			if err != nil && s.cfg.OnFlushError != nil {
+				s.cfg.OnFlushError(err)
+			}
 		case <-s.stop:
 			return
 		}
