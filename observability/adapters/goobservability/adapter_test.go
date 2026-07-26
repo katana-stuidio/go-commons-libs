@@ -278,18 +278,33 @@ func TestToOTelAttributes(t *testing.T) {
 	assert.Equal(t, attribute.Bool("b", false), kvs[3])
 }
 
-func TestToOTelAttributes_UnknownType(t *testing.T) {
-	// observability.Attribute uses any; unknown types fall back to string.
-	attrs := []observability.Attribute{
-		{}, // Key() = "", Value() = nil
-		{ /* custom type via struct literal is not possible; Attribute constructors are required */ },
+func TestToOTelAttributes_Fallback(t *testing.T) {
+	// observability.Attribute has unexported fields set by typed constructors,
+	// so the only externally reachable path to the default (fallback) branch is
+	// a zero-value Attribute (nil value). Custom Go types cannot be injected.
+	tests := []struct {
+		name string
+		attr observability.Attribute
+		want attribute.KeyValue
+	}{
+		{"zero value falls back to string", observability.Attribute{}, attribute.String("", "<nil>")},
+		{"string", observability.String("s", "v"), attribute.String("s", "v")},
+		{"int", observability.Int("i", 42), attribute.Int("i", 42)},
+		{"bool", observability.Bool("b", true), attribute.Bool("b", true)},
 	}
-	// The only way to create an Attribute with a custom type is via the struct literal,
-	// which is discouraged but possible. Test fallback behavior.
-	attrs[1] = observability.String("fallback", "ok")
-	kvs := toOTelAttributes(attrs)
-	assert.Equal(t, attribute.String("", "<nil>"), kvs[0])
-	assert.Equal(t, attribute.String("fallback", "ok"), kvs[1])
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			kvs := toOTelAttributes([]observability.Attribute{tt.attr})
+			assert.Equal(t, tt.want, kvs[0])
+		})
+	}
+}
+
+func TestToLoggerFields_Fallback(t *testing.T) {
+	// Same fallback contract as toOTelAttributes: zero-value Attribute (nil
+	// value) must hit the default branch and become a string field.
+	fields := toLoggerFields([]observability.Attribute{{}})
+	assert.Len(t, fields, 1)
 }
 
 // --- Full adapter integration test ---

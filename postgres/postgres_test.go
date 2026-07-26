@@ -42,28 +42,32 @@ func TestNew_InvalidDSN(t *testing.T) {
 }
 
 func TestHealthCheck_NoConnection(t *testing.T) {
-	ctx := context.Background()
-	cfg := Config{DSN: "postgres://localhost:1/nonexistent"}
-	db, err := New(ctx, cfg, observability.NoOp())
+	// sqlx.Open is lazy (no dial), so HealthCheck must surface the ping
+	// failure against an unreachable address. Fails if HealthCheck ever
+	// swallows the connection error.
+	sqlDB, err := sqlx.Open("pgx", "postgres://localhost:1/nonexistent")
 	if err != nil {
-		// Connection failure at New is acceptable; skip further checks
-		return
+		t.Fatalf("sqlx.Open: %v", err)
 	}
-	defer func() { _ = db.Shutdown(ctx) }()
+	db := &DB{DB: sqlDB}
+	defer func() { _ = db.Shutdown(context.Background()) }()
 
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	if err := db.HealthCheck(ctx); err == nil {
-		t.Log("healthcheck succeeded unexpectedly (server may be running)")
+		t.Fatal("HealthCheck must fail against an unreachable server, got nil")
 	}
 }
 
 func TestDB_Shutdown(t *testing.T) {
-	ctx := context.Background()
-	cfg := Config{DSN: "postgres://localhost:1/nonexistent"}
-	db, err := New(ctx, cfg, observability.NoOp())
+	// Lazy pool (no dial): Shutdown must succeed without a server.
+	sqlDB, err := sqlx.Open("pgx", "postgres://localhost:1/nonexistent")
 	if err != nil {
-		return
+		t.Fatalf("sqlx.Open: %v", err)
 	}
-	if err := db.Shutdown(ctx); err != nil {
+	db := &DB{DB: sqlDB}
+
+	if err := db.Shutdown(context.Background()); err != nil {
 		t.Errorf("Shutdown error: %v", err)
 	}
 }

@@ -2,6 +2,7 @@ package nats
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -53,16 +54,10 @@ func TestShutdown_Idempotent(t *testing.T) {
 }
 
 func TestHealthCheck_NotConnected(t *testing.T) {
-	ctx := context.Background()
-	cfg := Config{URL: "nats://localhost:1"}
-	client, err := New(ctx, cfg, observability.NoOp())
-	if err != nil {
-		t.Skipf("no nats server: %v", err)
-	}
-	defer func() { _ = client.Shutdown(ctx) }()
-
-	// If we connected, healthcheck passes; otherwise skip
-	if err := client.HealthCheck(ctx); err != nil {
-		t.Logf("healthcheck failed: %v", err)
+	// Zero-value client has no connection: HealthCheck must report
+	// ErrNotConnected. Fails if it ever returns nil or a different error.
+	client := &Client{}
+	if err := client.HealthCheck(context.Background()); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("HealthCheck on zero-value client = %v, want ErrNotConnected", err)
 	}
 }
