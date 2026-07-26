@@ -12,7 +12,7 @@ import (
 	tcnats "github.com/testcontainers/testcontainers-go/modules/nats"
 )
 
-func startNATS(t *testing.T, streams ...StreamConfig) *Client {
+func startNATSContainer(t *testing.T) string {
 	t.Helper()
 	testcontainers.SkipIfProviderIsNotHealthy(t)
 
@@ -31,8 +31,12 @@ func startNATS(t *testing.T, streams ...StreamConfig) *Client {
 	if err != nil {
 		t.Fatalf("nats connection string: %v", err)
 	}
+	return url
+}
 
-	client, err := New(ctx, Config{
+func connectNATS(t *testing.T, url string, streams ...StreamConfig) *Client {
+	t.Helper()
+	client, err := New(context.Background(), Config{
 		URL:        url,
 		Name:       "integration-test",
 		Streams:    streams,
@@ -44,6 +48,11 @@ func startNATS(t *testing.T, streams ...StreamConfig) *Client {
 	}
 	t.Cleanup(func() { _ = client.Shutdown(context.Background()) })
 	return client
+}
+
+func startNATS(t *testing.T, streams ...StreamConfig) *Client {
+	t.Helper()
+	return connectNATS(t, startNATSContainer(t), streams...)
 }
 
 func TestIntegration_PublishSubscribeRoundTrip(t *testing.T) {
@@ -194,5 +203,81 @@ func TestIntegration_MessageIDsUnique(t *testing.T) {
 		case <-time.After(15 * time.Second):
 			t.Fatalf("timeout after %d messages", i)
 		}
+	}
+}
+
+func TestIntegration_PublishWithMsgID_Deduplicates(t *testing.T) {
+	client := startNATS(t, StreamConfig{
+		Name:     "DEDUP",
+		Subjects: []string{"dedup.>"},
+		Storage:  "memory",
+	})
+	ctx := context.Background()
+
+	for i := 0; i < 2; i++ {
+		if err := client.Publish(ctx, "dedup.one", []byte("payload"), WithMsgID("id-fixo")); err != nil {
+			t.Fatalf("Publish %d: %v", i, err)
+		}
+	}
+
+	info, err := client.js.StreamInfo("DEDUP")
+	if err != nil {
+		t.Fatalf("StreamInfo: %v", err)
+	}
+	if info.State.Msgs != 1 {
+		t.Fatalf("stream messages = %d, want 1 (same Msg-ID must be deduplicated)", info.State.Msgs)
+	}
+}
+
+func TestIntegration_PublishWithMsgID_SurvivesClientRestart(t *testing.T) {
+	url := startNATSContainer(t)
+	ctx := context.Background()
+	stream := StreamConfig{
+		Name:     "RESTART",
+		Subjects: []string{"restart.>"},
+		Storage:  "memory",
+	}
+
+	// First client publishes with a stable ID, then shuts down (simulating a
+	// restart after a publish whose ack may have been lost).
+	first := connectNATS(t, url, stream)
+	if err := first.Publish(ctx, "restart.one", []byte("payload"), WithMsgID("stable-id")); err != nil {
+		t.Fatalf("first Publish: %v", err)
+	}
+	if err := first.Shutdown(ctx); err != nil {
+		t.Fatalf("first Shutdown: %v", err)
+	}
+
+	// A new client republishing the same ID must be deduplicated by the
+	// server within the stream's Duplicates window.
+	second := connectNATS(t, url)
+	if err := second.Publish(ctx, "restart.one", []byte("payload"), WithMsgID("stable-id")); err != nil {
+		t.Fatalf("second Publish: %v", err)
+	}
+
+	info, err := second.js.StreamInfo("RESTART")
+	if err != nil {
+		t.Fatalf("StreamInfo: %v", err)
+	}
+	if info.State.Msgs != 1 {
+		t.Fatalf("stream messages = %d, want 1 (republished ID must be deduplicated)", info.State.Msgs)
+	}
+}
+
+func TestIntegration_EnsureStream_CustomDuplicates(t *testing.T) {
+	const window = 24 * time.Hour
+	client := startNATS(t, StreamConfig{
+		Name:       "WINDOW",
+		Subjects:   []string{"window.>"},
+		Storage:    "memory",
+		Duplicates: window,
+	})
+
+	info, err := client.js.StreamInfo("WINDOW")
+	if err != nil {
+		t.Fatalf("StreamInfo: %v", err)
+	}
+	if info.Config.Duplicates != window {
+		t.Fatalf("Duplicates = %v, want %v", info.Config.Duplicates, window)
 	}
 }

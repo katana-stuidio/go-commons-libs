@@ -40,6 +40,10 @@ type StreamConfig struct {
 	MaxAge time.Duration
 	// Replicas is the number of stream replicas.
 	Replicas int
+	// Duplicates is the window within which the server deduplicates messages
+	// by Nats-Msg-Id. The zero value omits the field, keeping the server
+	// default (2 minutes).
+	Duplicates time.Duration
 }
 
 // Config holds NATS connection settings.
@@ -206,16 +210,62 @@ func dial(ctx context.Context, url string, opts []n.Option) (*n.Conn, error) {
 	}
 }
 
+// PublishOption customizes a single Publish call.
+type PublishOption func(*publishConfig)
+
+type publishConfig struct {
+	msgID string
+}
+
+// resolveMsgID returns the caller-supplied ID, falling back to a generated
+// nuid when empty.
+func (cfg publishConfig) resolveMsgID() string {
+	if cfg.msgID == "" {
+		return nuid.Next()
+	}
+	return cfg.msgID
+}
+
+// WithMsgID sets the Nats-Msg-Id header for the publish, letting the caller
+// supply its own idempotency key (e.g. a domain event ID). Publishing the
+// same ID more than once within the stream's deduplication window
+// (StreamConfig.Duplicates, server default 2min) is deduplicated by
+// JetStream: the second publish is acknowledged with success but discarded,
+// so two distinct events must not share an ID. An empty id falls back to a
+// generated nuid, as if no option was provided.
+func WithMsgID(id string) PublishOption {
+	return func(cfg *publishConfig) {
+		cfg.msgID = id
+	}
+}
+
 // Publish sends a message to a JetStream subject, retrying transient errors
 // with backoff and jitter (see Config.MaxRetries/RetryWait).
-func (c *Client) Publish(ctx context.Context, subject string, payload []byte) error {
+//
+// The Nats-Msg-Id is generated once per Publish call (a nuid, unless the
+// caller supplies one via WithMsgID) and reused across all retry attempts,
+// so retries of a publish whose ack was lost are deduplicated by the server
+// instead of stored twice. Deduplication only holds within the stream's
+// Duplicates window: a retry that lands after the window expired may still
+// produce a duplicate.
+func (c *Client) Publish(ctx context.Context, subject string, payload []byte, opts ...PublishOption) error {
+	var cfg publishConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+	msgID := cfg.resolveMsgID()
 	return c.publish(ctx, "nats.Publish", subject, func() (*n.PubAck, error) {
-		return c.js.Publish(subject, payload, n.MsgId(nuid.Next()))
+		return c.js.Publish(subject, payload, n.MsgId(msgID))
 	})
 }
 
 // PublishMsg sends a pre-built JetStream message, preserving headers and
 // optional message ID. Useful when callers need to attach metadata headers.
+//
+// If msg has no Nats-Msg-Id header, one is generated (a nuid) on the first
+// attempt and kept for all retries, so retried publishes are deduplicated by
+// the server within the stream's Duplicates window. The caller must not
+// reuse the same *n.Msg concurrently across PublishMsg calls.
 func (c *Client) PublishMsg(ctx context.Context, msg *n.Msg) error {
 	return c.publish(ctx, "nats.PublishMsg", msg.Subject, func() (*n.PubAck, error) {
 		if msg.Header.Get(n.MsgIdHdr) == "" {
@@ -345,13 +395,14 @@ func (c *Client) EnsureStream(ctx context.Context, cfg StreamConfig) error {
 	span.SetAttributes(observability.String("stream.name", cfg.Name))
 
 	streamCfg := n.StreamConfig{
-		Name:      cfg.Name,
-		Subjects:  cfg.Subjects,
-		Retention: parseRetention(cfg.Retention),
-		Storage:   parseStorage(cfg.Storage),
-		MaxMsgs:   cfg.MaxMsgs,
-		MaxAge:    cfg.MaxAge,
-		Replicas:  cfg.Replicas,
+		Name:       cfg.Name,
+		Subjects:   cfg.Subjects,
+		Retention:  parseRetention(cfg.Retention),
+		Storage:    parseStorage(cfg.Storage),
+		MaxMsgs:    cfg.MaxMsgs,
+		MaxAge:     cfg.MaxAge,
+		Replicas:   cfg.Replicas,
+		Duplicates: cfg.Duplicates,
 	}
 
 	_, err := c.js.StreamInfo(cfg.Name)

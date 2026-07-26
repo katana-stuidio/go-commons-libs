@@ -136,6 +136,28 @@ func TestSubscribeWithOptions_ConflictingDeliveryPolicies(t *testing.T) {
 	}
 }
 
+func TestWithMsgID_AppliedAndEmptyFallback(t *testing.T) {
+	var cfg publishConfig
+	WithMsgID("order-123")(&cfg)
+	if got := cfg.resolveMsgID(); got != "order-123" {
+		t.Errorf("resolveMsgID = %q, want order-123", got)
+	}
+
+	for _, opts := range [][]PublishOption{{}, {WithMsgID("")}} {
+		var emptyCfg publishConfig
+		for _, opt := range opts {
+			opt(&emptyCfg)
+		}
+		id := emptyCfg.resolveMsgID()
+		if id == "" {
+			t.Fatal("expected generated nuid fallback, got empty ID")
+		}
+		if other := (publishConfig{}).resolveMsgID(); other == id {
+			t.Fatalf("generated IDs should be unique, got %q twice", id)
+		}
+	}
+}
+
 func TestDialOptions_InvalidNKeyFile(t *testing.T) {
 	cfg := Config{NKeyFile: "/nonexistent/seed.nk"}
 	if _, err := cfg.dialOptions(); err == nil {
