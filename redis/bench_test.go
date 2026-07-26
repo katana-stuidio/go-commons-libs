@@ -31,7 +31,7 @@ func BenchmarkGetOrSet(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, _ = client.GetOrSet(ctx, "bench-key", 0, func() (string, error) {
+		_, _ = client.GetOrSet(ctx, "bench-key", 0, func(context.Context) (string, error) {
 			return "value", nil
 		})
 	}

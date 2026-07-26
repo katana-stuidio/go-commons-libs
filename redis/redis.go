@@ -9,6 +9,7 @@ import (
 
 	"github.com/katana-studio/go-commons-libs/observability"
 	gr "github.com/redis/go-redis/v9"
+	"golang.org/x/sync/singleflight"
 )
 
 // Config holds Redis connection settings.
@@ -37,7 +38,8 @@ func (c *Config) setDefaults() {
 // Client wraps go-redis with telemetry and convenience methods.
 type Client struct {
 	*gr.Client
-	obs observability.Observability
+	obs     observability.Observability
+	sfGroup singleflight.Group
 }
 
 // New creates a new Redis client. It verifies connectivity with a ping that
@@ -72,7 +74,21 @@ func (c *Client) HealthCheck(ctx context.Context) error {
 }
 
 // GetOrSet retrieves a key or sets it using factory if missing.
-func (c *Client) GetOrSet(ctx context.Context, key string, ttl time.Duration, factory func() (string, error)) (string, error) {
+//
+// On a cache miss, concurrent calls for the same key are deduplicated with a
+// per-process singleflight: only one goroutine executes the factory and the
+// SET, while the others wait and receive the same result (or the same error).
+// The flight re-checks the key in Redis before running the factory, avoiding
+// redundant executions when another goroutine has just populated it.
+//
+// The deduplication is per process: it does not protect against a thundering
+// herd across multiple instances — callers needing that must use a distributed
+// lock or accept redundant factory executions.
+//
+// The factory receives the ctx enriched with the operation span and must honor
+// its cancellation. Factory errors are not cached: every goroutine in the
+// flight receives the error and the next call retries the factory.
+func (c *Client) GetOrSet(ctx context.Context, key string, ttl time.Duration, factory func(ctx context.Context) (string, error)) (string, error) {
 	ctx, span := c.startSpan(ctx, "redis.GetOrSet")
 	defer span.End()
 
@@ -87,18 +103,36 @@ func (c *Client) GetOrSet(ctx context.Context, key string, ttl time.Duration, fa
 		return "", fmt.Errorf("redis get %q: %w", key, err)
 	}
 
-	newVal, err := factory()
+	v, err, shared := c.sfGroup.Do(key, func() (any, error) {
+		// Re-check the key inside the flight: another goroutine may have
+		// populated it between the initial GET and entering the flight.
+		val, err := c.Client.Get(ctx, key).Result()
+		if err == nil {
+			return val, nil
+		}
+		if err != gr.Nil {
+			c.recordError(ctx, "GetOrSet", err)
+			return "", fmt.Errorf("redis get %q: %w", key, err)
+		}
+
+		newVal, err := factory(ctx)
+		if err != nil {
+			return "", fmt.Errorf("factory error for %q: %w", key, err)
+		}
+
+		if err := c.Client.Set(ctx, key, newVal, ttl).Err(); err != nil {
+			c.recordError(ctx, "GetOrSet", err)
+			return "", fmt.Errorf("redis set %q: %w", key, err)
+		}
+		return newVal, nil
+	})
 	if err != nil {
-		return "", fmt.Errorf("factory error for %q: %w", key, err)
+		return "", err
 	}
 
-	if err := c.Client.Set(ctx, key, newVal, ttl).Err(); err != nil {
-		c.recordError(ctx, "GetOrSet", err)
-		return "", fmt.Errorf("redis set %q: %w", key, err)
-	}
-
-	c.recordDuration(ctx, "GetOrSet", "miss", time.Since(start))
-	return newVal, nil
+	c.recordDuration(ctx, "GetOrSet", "miss", time.Since(start),
+		observability.Bool("cache.shared", shared))
+	return v.(string), nil
 }
 
 // Incr atomically increments a key.
@@ -142,14 +176,15 @@ func (c *Client) startSpan(ctx context.Context, name string) (context.Context, o
 	return c.obs.Tracer.Start(ctx, name)
 }
 
-func (c *Client) recordDuration(ctx context.Context, op, status string, d time.Duration) {
+func (c *Client) recordDuration(ctx context.Context, op, status string, d time.Duration, extra ...observability.Attribute) {
 	if c.obs.Meter == nil {
 		return
 	}
-	c.obs.Meter.RecordDuration(ctx, "cache_operation_duration_ms", d,
+	attrs := append([]observability.Attribute{
 		observability.String("cache.operation", op),
 		observability.String("cache.status", status),
-	)
+	}, extra...)
+	c.obs.Meter.RecordDuration(ctx, "cache_operation_duration_ms", d, attrs...)
 }
 
 func (c *Client) recordError(ctx context.Context, op string, err error) {

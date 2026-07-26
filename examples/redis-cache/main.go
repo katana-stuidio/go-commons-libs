@@ -20,7 +20,7 @@ func main() {
 	}
 	defer client.Close()
 
-	val, err := client.GetOrSet(ctx, "key", time.Minute, func() (string, error) {
+	val, err := client.GetOrSet(ctx, "key", time.Minute, func(ctx context.Context) (string, error) {
 		return "computed", nil
 	})
 	if err != nil {
