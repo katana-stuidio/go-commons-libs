@@ -1,3 +1,51 @@
+# Release Notes: go-commons-libs v0.2.0
+
+Second wave of hardening driven by a full static analysis (`analise-codigo.html`),
+executed as 13 OpenSpec changes (see `openspec/changes/archive/`). Requires Go >= 1.26.4
+(CI runs on 1.26.5).
+
+### Breaking Changes
+
+- **redis**: `GetOrSet` factory is now `func(ctx context.Context) (string, error)`.
+  - **Migration:** add the `ctx` parameter to your factory; use it for cancellation
+    and tracing.
+- **postgres / redis**: `DB.Close()` and `Client.Close()` were removed. All
+  connectors now expose an idempotent `Shutdown(ctx) error`.
+  - **Migration:** replace `defer x.Close()` with `defer func() { _ = x.Shutdown(ctx) }()`.
+- **observability/adapters/goobservability**: `New` now returns `*Adapter`
+  (embedding `observability.Observability`) instead of the plain struct.
+  - **Migration:** pass `adapter.Observability` (or the embedded value) to
+    connectors and add `defer adapter.Shutdown(ctx)` to flush telemetry at exit.
+
+### Added
+
+- **clickhouse**: real batch persistence in `Flush` (driver batch API) with
+  requeue-on-failure capped by `MaxBufferEvents` and `analytics_events_dropped`
+  metric; `Config` gains `Table`, `AutoCreateTable`, `OnFlushError`, `Username`,
+  `Password`, `TLSConfig` and `DialTimeout`; `ErrClosed` sentinel.
+- **nats**: `WithMsgID` publish option (caller-supplied idempotency key) and
+  `StreamConfig.Duplicates` (configurable dedup window).
+- **redis**: `GetOrSet` misses are deduplicated per process via singleflight;
+  miss metric gains `cache.shared` attribute.
+- **ci**: golangci-lint gate (`.golangci.yml`), coverage job with artifact,
+  `govulncheck` job, Dependabot (gomod + github-actions).
+- **governance**: `AGENTS.md` (Google Go Style Guide adoption, SDD/OpenSpec
+  workflow, à la carte modularity principle), MIT `LICENSE`, `examples/` docs.
+
+### Fixed
+
+- **clickhouse**: `Flush` no longer silently discards every event (was a stub).
+- **nats**: publish retries reuse a single message ID, restoring JetStream
+  deduplication when the ack is lost.
+- **sqlite**: in-memory pool capped at 1 connection (concurrent use no longer
+  lands on distinct databases).
+- **postgres**: benchmark no longer leaks `*sql.Rows` (pool exhaustion).
+- **benchmarks**: all executable via the same env vars used by CI.
+- **observability adapter**: nil underlying logger no longer panics;
+  `RecordError` now sets span status to `codes.Error`.
+- **tests**: ghost tests that could never fail were rewritten and mutation-checked.
+- **deps**: `golang.org/x/text` bumped to v0.39.0 (GO-2026-5970).
+
 # Release Notes: go-commons-libs v0.1.0
 
 ## fix-adoption-blockers
