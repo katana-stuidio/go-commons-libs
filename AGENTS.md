@@ -1,7 +1,7 @@
 # AGENTS.md — go-commons-libs
 
-Biblioteca Go de conectores comuns (Postgres, Redis, NATS, ClickHouse, SQLite) com
-observabilidade integrada (OpenTelemetry) via interface própria (`observability/`).
+Biblioteca Go de conectores comuns (Postgres, Redis, NATS, ClickHouse, SQLite, MinIO)
+com observabilidade integrada (OpenTelemetry) via interface própria (`observability/`).
 
 - **Módulo:** `github.com/katana-studio/go-commons-libs`
 - **Versão:** 0.1.0 (ver `VERSION`)
@@ -70,10 +70,10 @@ Regras-chave destiladas (aplicar em todo código novo e nas correções):
 
 - **PRINCÍPIO Nº 1 — Modularidade (à la carte):** cada conector é independente e
   autocontido. O usuário escolhe o que precisa: só Postgres, só NATS, só Redis, só
-  ClickHouse, ou todos. **Nenhum conector pode depender de outro conector** — o único
+  ClickHouse, só MinIO, ou todos. **Nenhum conector pode depender de outro conector** — o único
   acoplamento permitido é ao pacote `observability/` (interface comum). Nenhum change
-  pode introduzir import cruzado entre `postgres/`, `redis/`, `nats/`, `clickhouse/`
-  e `sqlite/`. **Decisão (change `modularize-go-modules`): módulo Go único** — o
+  pode introduzir import cruzado entre `postgres/`, `redis/`, `nats/`, `clickhouse/`,
+  `sqlite/` e `minio/`. **Decisão (change `modularize-go-modules`): módulo Go único** — o
   module graph pruning (Go ≥ 1.17) já isola as dependências por pacote importado;
   multi-módulo foi rejeitado e será reavaliado apenas na v1.0 ou diante de demanda
   real de versionamento independente por conector.

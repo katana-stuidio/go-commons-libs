@@ -10,6 +10,7 @@ Independent, reusable infrastructure packages for Go 1.26.4.
 | `redis` | Redis connector (go-redis/v9) | `github.com/katana-studio/go-commons-libs/redis` |
 | `nats` | NATS JetStream connector | `github.com/katana-studio/go-commons-libs/nats` |
 | `clickhouse` | ClickHouse bulk insert connector | `github.com/katana-studio/go-commons-libs/clickhouse` |
+| `minio` | MinIO object storage connector (minio-go/v7) | `github.com/katana-studio/go-commons-libs/minio` |
 | `observability` | Pluggable telemetry interfaces | `github.com/katana-studio/go-commons-libs/observability` |
 | `sqlite` | Test-only SQLite helper | `github.com/katana-studio/go-commons-libs/sqlite` |
 
@@ -137,6 +138,41 @@ sub, err := client.SubscribeWithOptions("events.created", func(msg *nats.Msg) {
 Errors after close are sentinel-based: `errors.Is(err, nats.ErrClosed)` /
 `nats.ErrNotConnected`. Note: `nats.New` honors `ctx` during dialing on a
 best-effort basis (the underlying `nats.Connect` is not context-aware).
+
+### MinIO (Object Storage)
+
+All connection settings come from the environment — nothing is hardcoded or
+defaulted. Required: `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`,
+`MINIO_BUCKET`. Optional: `MINIO_USE_SSL`, `MINIO_REGION`,
+`MINIO_AUTO_CREATE_BUCKET`.
+
+```go
+import (
+    "github.com/katana-studio/go-commons-libs/minio"
+    "github.com/katana-studio/go-commons-libs/observability"
+)
+
+// ConfigFromEnv fails listing every missing required variable.
+cfg, err := minio.ConfigFromEnv()
+if err != nil {
+    log.Fatal(err)
+}
+
+// New validates the config and verifies the bucket (or creates it when
+// MINIO_AUTO_CREATE_BUCKET=true) before returning.
+client, err := minio.New(ctx, cfg, observability.NoOp())
+if err != nil {
+    log.Fatal(err)
+}
+defer client.Shutdown(ctx) // idempotent
+
+err = client.Upload(ctx, "reports/q3.pdf", file, size, "application/pdf")
+
+rc, err := client.Download(ctx, "reports/q3.pdf") // caller must close rc
+if errors.Is(err, minio.ErrNotFound) {
+    // object does not exist
+}
+```
 
 ### Observability
 
