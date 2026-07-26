@@ -390,7 +390,7 @@ func (c *Client) EnsureStream(ctx context.Context, cfg StreamConfig) error {
 		return ErrClosed
 	}
 
-	ctx, span := c.startSpan(ctx, "nats.EnsureStream")
+	_, span := c.startSpan(ctx, "nats.EnsureStream")
 	defer span.End()
 	span.SetAttributes(observability.String("stream.name", cfg.Name))
 

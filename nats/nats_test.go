@@ -59,7 +59,7 @@ func TestHealthCheck_NotConnected(t *testing.T) {
 	if err != nil {
 		t.Skipf("no nats server: %v", err)
 	}
-	defer client.Shutdown(ctx)
+	defer func() { _ = client.Shutdown(ctx) }()
 
 	// If we connected, healthcheck passes; otherwise skip
 	if err := client.HealthCheck(ctx); err != nil {

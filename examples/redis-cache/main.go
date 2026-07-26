@@ -1,3 +1,4 @@
+// Command redis-cache demonstrates the cache-aside pattern with the Redis connector.
 package main
 
 import (

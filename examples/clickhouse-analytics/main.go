@@ -1,3 +1,4 @@
+// Command clickhouse-analytics demonstrates buffered analytics events with the ClickHouse connector.
 package main
 
 import (
@@ -18,7 +19,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer store.Shutdown(ctx)
+	defer func() { _ = store.Shutdown(ctx) }()
 
 	if err := store.RecordEvent(ctx, clickhouse.Event{
 		Timestamp: time.Now(),

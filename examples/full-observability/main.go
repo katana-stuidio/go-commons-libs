@@ -1,3 +1,4 @@
+// Command full-observability demonstrates wiring all telemetry signals through the goobservability adapter.
 package main
 
 import (

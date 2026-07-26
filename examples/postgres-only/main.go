@@ -1,3 +1,4 @@
+// Command postgres-only demonstrates the standalone PostgreSQL connector.
 package main
 
 import (

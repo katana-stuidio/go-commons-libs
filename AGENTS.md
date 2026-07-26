@@ -15,6 +15,8 @@ observabilidade integrada (OpenTelemetry) via interface própria (`observability
 go build ./...                    # build
 go vet ./...                      # vet (obrigatório passar)
 gofmt -l .                        # deve retornar vazio
+go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2 run ./...  # lint (mesma config do CI)
+go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...              # scan de vulnerabilidades
 go test -race ./observability/... ./sqlite/...          # unitários (sem Docker)
 go test -race ./postgres/... ./redis/... ./nats/... ./clickhouse/...  # integração (Docker/testcontainers)
 go test -race -coverprofile=coverage.out ./...          # cobertura

@@ -77,7 +77,7 @@ func (c *Client) Shutdown(ctx context.Context) error {
 	var err error
 	c.shutdownOnce.Do(func() {
 		done := make(chan error, 1)
-		go func() { done <- c.Client.Close() }()
+		go func() { done <- c.Close() }()
 		select {
 		case closeErr := <-done:
 			err = closeErr

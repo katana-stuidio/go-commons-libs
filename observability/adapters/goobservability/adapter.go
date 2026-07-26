@@ -104,20 +104,16 @@ func New(cfg Config) (*Adapter, error) {
 	}
 
 	var tracer trace.Tracer
-	if tp := o.TracerProvider(); tp != nil {
-		// Defensive check: the interface may hold a nil *sdktrace.TracerProvider
-		// (Go interfaces with typed nil pointers are not nil themselves).
-		if concrete, ok := tp.(*sdktrace.TracerProvider); ok && concrete != nil {
-			tracer = concrete.Tracer("github.com/katana-studio/go-commons-libs/observability/adapters/goobservability")
-		}
+	// Defensive check: the interface may hold a nil *sdktrace.TracerProvider
+	// (Go interfaces with typed nil pointers are not nil themselves).
+	if concrete, ok := o.TracerProvider().(*sdktrace.TracerProvider); ok && concrete != nil {
+		tracer = concrete.Tracer("github.com/katana-studio/go-commons-libs/observability/adapters/goobservability")
 	}
 
 	var meter otelmetric.Meter
-	if mp := o.MeterProvider(); mp != nil {
-		// Defensive check: same nil-interface guard for meter provider.
-		if concrete, ok := mp.(*sdkmetric.MeterProvider); ok && concrete != nil {
-			meter = concrete.Meter("github.com/katana-studio/go-commons-libs/observability/adapters/goobservability")
-		}
+	// Defensive check: same nil-interface guard for meter provider.
+	if concrete, ok := o.MeterProvider().(*sdkmetric.MeterProvider); ok && concrete != nil {
+		meter = concrete.Meter("github.com/katana-studio/go-commons-libs/observability/adapters/goobservability")
 	}
 
 	return &Adapter{

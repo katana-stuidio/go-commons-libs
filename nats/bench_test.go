@@ -19,7 +19,7 @@ func BenchmarkPublish(b *testing.B) {
 	if err != nil {
 		b.Skipf("no nats: %v", err)
 	}
-	defer client.Shutdown(ctx)
+	defer func() { _ = client.Shutdown(ctx) }()
 
 	// Create the stream up front; otherwise every publish fails with
 	// ErrNoResponders and the benchmark measures retry backoff instead of

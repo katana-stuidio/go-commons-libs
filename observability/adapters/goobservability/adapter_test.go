@@ -280,9 +280,8 @@ func TestToOTelAttributes(t *testing.T) {
 
 func TestToOTelAttributes_UnknownType(t *testing.T) {
 	// observability.Attribute uses any; unknown types fall back to string.
-	type custom struct{ V int }
 	attrs := []observability.Attribute{
-		observability.Attribute{}, // Key() = "", Value() = nil
+		{}, // Key() = "", Value() = nil
 		{ /* custom type via struct literal is not possible; Attribute constructors are required */ },
 	}
 	// The only way to create an Attribute with a custom type is via the struct literal,

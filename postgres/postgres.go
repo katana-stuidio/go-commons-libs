@@ -72,7 +72,7 @@ func (db *DB) Shutdown(ctx context.Context) error {
 	var err error
 	db.shutdownOnce.Do(func() {
 		done := make(chan error, 1)
-		go func() { done <- db.DB.Close() }()
+		go func() { done <- db.Close() }()
 		select {
 		case closeErr := <-done:
 			err = closeErr
@@ -85,7 +85,7 @@ func (db *DB) Shutdown(ctx context.Context) error {
 
 // HealthCheck verifies the database connection is active.
 func (db *DB) HealthCheck(ctx context.Context) error {
-	return db.DB.PingContext(ctx)
+	return db.PingContext(ctx)
 }
 
 // ExecContext executes a query with telemetry, returning the real

@@ -1,3 +1,4 @@
+// Command nats-pubsub demonstrates JetStream publish/subscribe with the NATS connector.
 package main
 
 import (
@@ -17,7 +18,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer client.Shutdown(ctx)
+	defer func() { _ = client.Shutdown(ctx) }()
 
 	if err := client.Publish(ctx, "orders.created", []byte(`{"id":1}`)); err != nil {
 		log.Fatal(err)

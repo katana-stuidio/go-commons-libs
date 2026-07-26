@@ -32,7 +32,7 @@ func BenchmarkRecordEvent(b *testing.B) {
 	if err != nil {
 		b.Skipf("no clickhouse: %v", err)
 	}
-	defer store.Shutdown(ctx)
+	defer func() { _ = store.Shutdown(ctx) }()
 
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -53,7 +53,7 @@ func BenchmarkFlush(b *testing.B) {
 	if err != nil {
 		b.Skipf("no clickhouse: %v", err)
 	}
-	defer store.Shutdown(ctx)
+	defer func() { _ = store.Shutdown(ctx) }()
 
 	const batchEvents = 1000
 	b.ReportAllocs()

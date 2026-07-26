@@ -293,7 +293,7 @@ func TestIntegration_ExecContext_ReturnsRealTypes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("QueryContext: %v", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
 		t.Fatal("expected one row")
 	}
