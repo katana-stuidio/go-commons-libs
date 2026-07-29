@@ -1,3 +1,42 @@
+# Release Notes: go-commons-libs v0.3.0
+
+New connector release: **MinIO** object storage joins the à la carte modules
+(postgres, redis, nats, clickhouse, sqlite). No breaking changes.
+
+### Added
+
+- **minio**: new `minio/` connector for S3-compatible object storage, built on
+  the official `minio-go/v7` SDK and following the library's standard patterns:
+  - `ConfigFromEnv()` — 100% environment-driven configuration, with no
+    hardcoded endpoints/credentials/buckets. Required: `MINIO_ENDPOINT`,
+    `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKET`. Optional:
+    `MINIO_USE_SSL`, `MINIO_REGION`, `MINIO_AUTO_CREATE_BUCKET`. Validation
+    errors list **all** missing variables at once.
+  - `New(ctx, cfg, obs)` — fail-fast constructor that verifies connectivity
+    and ensures the bucket exists (creating it when `AutoCreateBucket` is set).
+  - `Upload(ctx, key, reader, size, contentType)`, `Download(ctx, key)`
+    (streaming — caller closes the returned `io.ReadCloser`) and
+    `Delete(ctx, key)`.
+  - `HealthCheck(ctx)` and idempotent `Shutdown(ctx)`.
+  - Sentinel errors `ErrClosed` and `ErrNotFound` for `errors.Is` checks.
+  - Full observability: spans and duration/error metrics on every public
+    operation, with low-cardinality attributes only (object keys are never
+    recorded).
+- **tests**: 11 tests for the minio package — 6 unit tests plus 5 integration
+  tests against real MinIO via testcontainers (2 MB binary round-trip,
+  not-found mapping, delete, bucket auto-create, health check).
+- **openspec**: `minio-connector` spec added (change `add-minio-connector`
+  archived under `openspec/changes/archive/`).
+
+### Quality Gates
+
+- `go build ./...` — PASS
+- `go vet ./...` — PASS
+- `gofmt -l .` — clean
+- `golangci-lint run ./...` — 0 issues
+- `govulncheck ./...` — 0 vulnerabilities
+- `go test -race ./minio/...` — PASS (unit + testcontainers integration)
+
 # Release Notes: go-commons-libs v0.2.0
 
 Second wave of hardening driven by a full static analysis (`analise-codigo.html`),
